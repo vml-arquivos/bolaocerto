@@ -1,5 +1,5 @@
 import { PricingService } from '../pricing/pricing.service';
-import { Body, Controller, Delete, Get, Param, Patch, Post, Query, Req, UseGuards } from '@nestjs/common';
+import { Body, Controller, Delete, Get, Param, Patch, Post, Query, Req, UseGuards, ParseUUIDPipe } from '@nestjs/common';
 import { Request } from 'express';
 import { ArrayMaxSize, IsArray, IsBoolean, IsOptional, IsString, IsUUID, Length } from 'class-validator';
 import { AuthUser } from '../auth/auth.utils';
@@ -31,6 +31,8 @@ class TransferSharesDto {
   @IsOptional() @IsArray() @ArrayMaxSize(500) @IsUUID('all', { each: true }) cotaIds?: string[];
   @IsOptional() @IsString() @Length(0, 300) motivo?: string;
   @IsOptional() @IsBoolean() confirmarJogosDiferentes?: boolean;
+  @IsOptional() @IsBoolean() confirmarOutroConcurso?: boolean;
+  @IsOptional() @IsBoolean() confirmarSorteioPassado?: boolean;
   @IsOptional() @IsBoolean() simular?: boolean;
 }
 
@@ -234,6 +236,14 @@ export class PoolsController {
   @Roles('admin')
   close(@Param('id') id: string, @CurrentUser() user: AuthUser) {
     return this.pools.close(id, user);
+  }
+
+  /** Volta a vender um bolão fechado, desde que o concurso ainda não tenha passado do horário limite. */
+  @Post('admin/boloes/:id/reabrir')
+  @UseGuards(JwtAuthGuard, RolesGuard)
+  @Roles('admin')
+  reopen(@Param('id', ParseUUIDPipe) id: string, @CurrentUser() user: AuthUser) {
+    return this.pools.reopen(id, user);
   }
 
   @Post('afiliados/me/boloes/:id/duplicar')

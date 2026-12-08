@@ -3,6 +3,8 @@ import { buildInsights } from './dashboard-insights';
 import { buildCommissionStatement, statementRange } from './commission-statement';
 import { assertCommissionCeiling, effectiveLimit, LEVEL_NAMES, levelKey, normalizeLevel, readRules } from '../affiliate-rules/affiliate-rules';
 import { assertTicketMatchesPool } from '../pools/ticket-match';
+import { onSaleContestWhere } from '../pools/pool-auto-close';
+import { inviteCommissionTotals, readInviteCommissionPct } from '../affiliate-rules/invite-commission';
 import { effectiveSaleWindow } from '../pools/sales-rules';
 import { forgetAccess } from '../access/access.service';
 import { assertCanGrantRole, assertCanManage, assertCanSeeAccount, assertOwnsAffiliate, hideSuperAdminWhere, isSuperAdmin } from './superadmin';
@@ -284,17 +286,30 @@ export class AdminService {
   async listPools(query: AdminListQueryDto = {}) {
     const { page, pageSize, skip, take } = this.pagination(query);
     const isUuidSearch = Boolean(query.busca && /^[0-9a-f]{8}-[0-9a-f]{4}-[1-5][0-9a-f]{3}-[89ab][0-9a-f]{3}-[0-9a-f]{12}$/i.test(query.busca));
-    // "andamento" = rascunho e abertos (a página de bolões abre assim); "encerrados" = vendas fechadas, registrados, apurados e cancelados.
-    const poolStatus: Prisma.BolaoWhereInput = query.status === 'andamento' ? { status: { in: [StatusBolao.rascunho, StatusBolao.aberto] } }
+    // "andamento" = rascunho e abertos de concurso que ainda não passou do horário limite (a página de bolões abre assim);
+    // "aberto" = à venda de verdade; "parados" = concurso já passou do horário limite e o bolão não foi registrado
+    // (teste, venda fraca ou que não foi para frente): é onde se decide transferir, devolver, cancelar ou excluir.
+    // "encerrados" = vendas fechadas, registrados, apurados e cancelados.
+    const now = new Date();
+    const onSale = onSaleContestWhere(now);
+    const poolStatus: Prisma.BolaoWhereInput = query.status === 'andamento' ? { status: { in: [StatusBolao.rascunho, StatusBolao.aberto] }, concurso: onSale }
+      : query.status === 'aberto' ? { status: StatusBolao.aberto, concurso: onSale }
+      : query.status === 'parados' ? { status: { in: [StatusBolao.rascunho, StatusBolao.aberto, StatusBolao.fechado] }, concurso: { OR: [{ cutoffAt: { lte: now } }, { resultado: { isNot: null } }] } }
       : query.status === 'encerrados' ? { status: { in: [StatusBolao.fechado, StatusBolao.registrado, StatusBolao.apurado, StatusBolao.cancelado] } }
       : query.status && (Object.values(StatusBolao) as string[]).includes(query.status) ? { status: query.status as StatusBolao } : {};
     const baseWhere: Prisma.BolaoWhereInput = {
       ...(query.busca ? (isUuidSearch ? { id: query.busca } : { OR: [{ grupo: { nome: { contains: query.busca.trim(), mode: 'insensitive' } } }, { concurso: { nomeEspecial: { contains: query.busca.trim(), mode: 'insensitive' } } }, ...(/^\d{1,9}$/.test(query.busca.trim()) ? [{ concurso: { numeroConcurso: Number(query.busca.trim()) } }] : [])] }) : {}),
       ...(query.modalidade || query.mes ? { concurso: { ...(query.modalidade ? { modalidade: query.modalidade } : {}), ...(query.mes ? this.monthRange(query.mes) : {}) } } : {}),
     };
-    const where: Prisma.BolaoWhereInput = { ...poolStatus, ...baseWhere };
+    const where: Prisma.BolaoWhereInput = { AND: [poolStatus, baseWhere] };
     // Quantos bolões há em cada situação (com os mesmos filtros de busca, modalidade e mês), para as abas da tela.
     const statusCounts = this.prisma.bolao.groupBy({ by: ['status'], where: baseWhere, _count: { _all: true } }).then((rows) => Object.fromEntries(rows.map((row) => [row.status, row._count._all]))).catch(() => null);
+    // Abas que dependem do horário limite do concurso (não dá para tirar só do status).
+    const tabCounts = Promise.all([
+      this.prisma.bolao.count({ where: { AND: [{ status: { in: [StatusBolao.rascunho, StatusBolao.aberto] }, concurso: onSale }, baseWhere] } }),
+      this.prisma.bolao.count({ where: { AND: [{ status: StatusBolao.aberto, concurso: onSale }, baseWhere] } }),
+      this.prisma.bolao.count({ where: { AND: [{ status: { in: [StatusBolao.rascunho, StatusBolao.aberto, StatusBolao.fechado] }, concurso: { OR: [{ cutoffAt: { lte: now } }, { resultado: { isNot: null } }] } }, baseWhere] } }),
+    ]).then(([andamento, aberto, parados]) => ({ andamento, aberto, parados })).catch(() => null);
     const [items, total] = await Promise.all([
       this.prisma.bolao.findMany({ where, include: { concurso: { include: { resultado: { select: { numerosSorteados: true, numerosSegundoSorteio: true, apuradoEm: true } } } }, grupo: true, criador: { select: { id: true, nome: true, email: true } }, ofertaBlGrupo: { select: { id: true, nome: true } }, jogos: { orderBy: { ordem: 'asc' } }, cotas: { select: { status: true, quantidade: true, valorPago: true, expiraReservaEm: true } }, _count: { select: { anexos: { where: { removidoEm: null, tipo: { in: ['comprovante_aposta', 'jogos_registrados'] } } } } } }, orderBy: query.ordem === 'nome' ? [{ concurso: { modalidade: 'asc' } }, { concurso: { numeroConcurso: 'asc' } }, { criadoEm: 'desc' }] : { criadoEm: 'desc' }, skip, take }),
       this.prisma.bolao.count({ where }),
@@ -324,9 +339,10 @@ export class AdminService {
         distributed.set(receiver.bolaoId, row);
       }
     } catch { /* informativo */ }
-    const resumoStatus = await statusCounts;
+    const [resumoStatus, resumoAbas] = await Promise.all([statusCounts, tabCounts]);
     return {
       resumoStatus,
+      resumoAbas,
       items: items.map((pool) => ({
         ...pool,
         distribuicao: distributed.get(pool.id) ?? { afiliados: 0, links: 0, enviadoPor: [] },
@@ -454,6 +470,7 @@ export class AdminService {
       include: {
         usuario: { select: { id: true, nome: true, email: true, cpf: true, telefone: true, dataNascimento: true, papel: true, statusKyc: true, chavePixRecebimento: true, criadoEm: true, desativadoEm: true, enderecoCep: true, enderecoLogradouro: true, enderecoNumero: true, enderecoComplemento: true, enderecoBairro: true, enderecoCidade: true, enderecoUf: true } },
         parentAfiliado: { select: { id: true, codigoAfiliado: true, usuario: { select: { nome: true } } } },
+        convidadoPor: { select: { id: true, nome: true, email: true, papel: true } },
         indicados: { select: { id: true, codigoAfiliado: true, statusAprovacao: true, usuario: { select: { nome: true } } }, take: 50 },
         grupos: { select: { id: true, nome: true, slug: true, _count: { select: { membros: true } } }, take: 50 },
       },
@@ -497,6 +514,8 @@ export class AdminService {
         cidade: u.enderecoCidade ? `${u.enderecoCidade}${u.enderecoUf ? `/${u.enderecoUf}` : ''}` : null,
       },
       dadosContrato: { rg: extra.rg ?? null, rgOrgao: [extra.rgOrgao, extra.rgUf].filter(Boolean).join('/') || null, nacionalidade: extra.nacionalidade ?? null, estadoCivil: extra.estadoCivil ?? null, profissao: extra.profissao ?? null },
+      // Administrador que convidou: recebe a comissão de convite sobre as vendas deste afiliado.
+      convite: { convidadoPor: affiliate.convidadoPor ? { id: affiliate.convidadoPor.id, nome: affiliate.convidadoPor.nome, contaPrincipal: isSuperAdmin(affiliate.convidadoPor) } : null, comissaoConvitePct: affiliate.comissaoConvitePct?.toFixed(2) ?? null, pctPadrao: await readInviteCommissionPct(this.prisma) },
       indicadoPor: affiliate.parentAfiliado ? { id: affiliate.parentAfiliado.id, nome: affiliate.parentAfiliado.usuario?.nome ?? affiliate.parentAfiliado.codigoAfiliado, codigo: affiliate.parentAfiliado.codigoAfiliado } : null,
       indicados: affiliate.indicados.map((item) => ({ id: item.id, nome: item.usuario?.nome ?? item.codigoAfiliado, codigo: item.codigoAfiliado, status: item.statusAprovacao })),
       grupos: affiliate.grupos.map((group) => ({ id: group.id, nome: group.nome, slug: group.slug, membros: group._count.membros })),
@@ -632,7 +651,7 @@ export class AdminService {
     const created = await this.prisma.$transaction(async (tx) => {
       const user = await tx.usuario.create({ data: { nome: dto.nome.trim(), cpf, email, telefone: dto.telefone?.trim() || undefined, dataNascimento, senhaHash: passwordHash, papel } });
       const affiliate = papel === 'afiliado'
-        ? await tx.afiliado.create({ data: { usuarioId: user.id, codigoAfiliado: this.makeCode('BL'), statusAprovacao: 'aprovado', comissaoPadraoPct: new Prisma.Decimal(dto.comissaoPadraoPct ?? 10), parentAfiliadoId: parent?.id, aprovadoPor: actor.id, aprovadoEm: new Date() } })
+        ? await tx.afiliado.create({ data: { usuarioId: user.id, codigoAfiliado: this.makeCode('BL'), statusAprovacao: 'aprovado', comissaoPadraoPct: new Prisma.Decimal(dto.comissaoPadraoPct ?? 10), parentAfiliadoId: parent?.id, aprovadoPor: actor.id, aprovadoEm: new Date(), ...(actor.papel === 'admin' ? { convidadoPorUsuarioId: actor.id } : {}) } })
         : null;
       if (affiliate) await ensureAffiliateGroup(tx, affiliate, user.nome, actor.id);
       await this.audit.record(tx, { entidade: 'usuario', entidadeId: user.id, evento: 'usuario.criado.admin', atorId: actor.id, payloadDepois: { id: user.id, email: user.email, papel: user.papel, afiliadoId: affiliate?.id ?? null, parentAfiliadoId: parent?.id ?? null } });
@@ -751,7 +770,8 @@ export class AdminService {
     }
     const [groups, pools, invites] = await Promise.all([
       this.prisma.grupo.findMany({ where: { afiliadoId: affiliate.id }, orderBy: { criadoEm: 'desc' }, include: { _count: { select: { boloes: true, membros: true } } } }),
-      this.prisma.bolao.findMany({ where: { criadoPor: actor.id }, include: { concurso: true, grupo: true, jogos: { orderBy: { ordem: 'asc' } } }, orderBy: { criadoEm: 'desc' }, take: 100 }),
+      // Bolão de concurso que já passou do horário limite (ou já sorteado) sai da lista do afiliado na hora.
+      this.prisma.bolao.findMany({ where: { criadoPor: actor.id, status: { not: StatusBolao.cancelado }, concurso: onSaleContestWhere() }, include: { concurso: true, grupo: true, jogos: { orderBy: { ordem: 'asc' } } }, orderBy: { criadoEm: 'desc' }, take: 100 }),
       this.prisma.convite.findMany({ where: { afiliadoOrigemId: affiliate.id }, orderBy: { criadoEm: 'desc' }, take: 100 }),
     ]);
     return { afiliado: { id: affiliate.id, codigoAfiliado: affiliate.codigoAfiliado, statusAprovacao: affiliate.statusAprovacao, comissaoPadraoPct: Number(affiliate.comissaoPadraoPct) }, grupos: groups.map((group) => ({ ...group, totalMembros: group._count.membros, capacidade: group._count.membros + group.capacidadeExtra })), boloes: pools.map((pool) => this.toPublicPool(pool)), convites: invites.map((invite) => ({ id: invite.id, codigo: invite.codigo, tipo: invite.tipo, status: invite.status, grupoId: invite.grupoId, expiraEm: invite.expiraEm, caminho: `/r/${invite.codigo}` })) };
@@ -874,11 +894,11 @@ export class AdminService {
       const result = await tx.usuario.update({ where: { id }, data: { papel: dto.papel, tokenVersion: { increment: 1 } } });
       const affiliate = await tx.afiliado.findUnique({ where: { usuarioId: id } });
       if (dto.papel === 'afiliado' && !affiliate) {
-        const createdAffiliate = await tx.afiliado.create({ data: { usuarioId: id, codigoAfiliado: this.makeCode('BL'), statusAprovacao: 'aprovado', aprovadoPor: user.id, aprovadoEm: new Date() } });
+        const createdAffiliate = await tx.afiliado.create({ data: { usuarioId: id, codigoAfiliado: this.makeCode('BL'), statusAprovacao: 'aprovado', aprovadoPor: user.id, aprovadoEm: new Date(), ...(user.papel === 'admin' ? { convidadoPorUsuarioId: user.id } : {}) } });
         await ensureAffiliateGroup(tx, createdAffiliate, target.nome, user.id);
       } else if (dto.papel === 'afiliado' && affiliate && affiliate.statusAprovacao !== 'aprovado') {
         // Voltou a ser afiliado (estava inativo, pendente ou recusado): o administrador acabou de aprovar.
-        await tx.afiliado.update({ where: { id: affiliate.id }, data: { statusAprovacao: 'aprovado', aprovadoPor: user.id, aprovadoEm: new Date() } });
+        await tx.afiliado.update({ where: { id: affiliate.id }, data: { statusAprovacao: 'aprovado', aprovadoPor: user.id, aprovadoEm: new Date(), ...(!affiliate.convidadoPorUsuarioId && user.papel === 'admin' ? { convidadoPorUsuarioId: user.id } : {}) } });
         await ensureAffiliateGroup(tx, affiliate, target.nome, user.id);
       } else if (dto.papel !== 'afiliado' && affiliate && affiliate.statusAprovacao !== 'inativo') {
         await tx.afiliado.update({ where: { id: affiliate.id }, data: { statusAprovacao: 'inativo' } });
@@ -954,7 +974,7 @@ export class AdminService {
     assertOwnsAffiliate(user, affiliate.aprovadoPor);
     await assertCommissionCeiling(this.prisma, dto.comissaoPadraoPct);
     const result = await this.prisma.$transaction(async (tx) => {
-      const updated = await tx.afiliado.update({ where: { id }, data: { statusAprovacao: 'aprovado', comissaoPadraoPct: new Prisma.Decimal(dto.comissaoPadraoPct), aprovadoPor: user.id, aprovadoEm: new Date() } });
+      const updated = await tx.afiliado.update({ where: { id }, data: { statusAprovacao: 'aprovado', comissaoPadraoPct: new Prisma.Decimal(dto.comissaoPadraoPct), aprovadoPor: user.id, aprovadoEm: new Date(), ...(!affiliate.convidadoPorUsuarioId && user.papel === 'admin' ? { convidadoPorUsuarioId: user.id } : {}) } });
       await tx.usuario.update({ where: { id: affiliate.usuarioId }, data: { papel: 'afiliado' } });
       await ensureAffiliateGroup(tx, updated, affiliate.usuario.nome, user.id);
       await tx.notificacao.create({ data: { usuarioId: affiliate.usuarioId, canal: 'push', tipo: 'afiliado.aprovado', payload: { titulo: 'Seu cadastro de afiliado foi aprovado', mensagem: 'Seu grupo já está pronto. Crie seu bolão e envie o link de venda aos seus cotistas.', link: '/afiliado' } } });
@@ -1164,13 +1184,16 @@ export class AdminService {
     const cotasPagasSemPagamento = await this.prisma.cota.count({ where: { status: { in: [StatusCota.paga, StatusCota.registrada, StatusCota.apurada, StatusCota.premiada] }, OR: [{ pagamento: null }, { pagamento: { status: { not: StatusPagamento.confirmado } } }] } });
     // Arrecadação = custo dos bilhetes + taxa de administração; a comissão do afiliado sai da taxa.
     const fechaArrecadacao = Math.abs(totals.gross - totals.cost - totals.fees) < 0.01;
-    const comissaoDentroDaTaxa = totals.commissions <= totals.fees + 0.01;
+    const invite = await inviteCommissionTotals(this.prisma, { cota: { pagamento: { status: StatusPagamento.confirmado } } });
+    const inviteTotal = invite.pendente + invite.paga;
+    const comissaoDentroDaTaxa = totals.commissions + inviteTotal <= totals.fees + 0.01;
     return {
       valorArrecadado: totals.gross.toFixed(2),
       taxaAdministracao: totals.fees.toFixed(2),
       custoBilhetes: totals.cost.toFixed(2),
       comissoes: totals.commissions.toFixed(2),
-      resultadoLiquidoPlataforma: (totals.fees - totals.commissions).toFixed(2),
+      comissoesConvite: inviteTotal.toFixed(2),
+      resultadoLiquidoPlataforma: (totals.fees - totals.commissions - inviteTotal).toFixed(2),
       pagamentosSemCota,
       cotasPagasSemPagamento,
       conciliado: fechaArrecadacao && comissaoDentroDaTaxa && pagamentosSemCota === 0 && cotasPagasSemPagamento === 0,

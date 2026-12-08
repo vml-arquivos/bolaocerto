@@ -14,6 +14,7 @@ import { addEntry, grantReferralCashback, lockWallet, unwindWalletForPayment, wa
 import { cancellationInfo } from './cancellation-rules';
 import { CancelShareDto, CreatePaymentDto, ManualPaymentDto, ManualSaleDto } from './payments.dto';
 import { buildCardProvider, buildPaymentProvider, ChargeMethod, ChargeStatus, CoraProvider, PaymentProvider } from './payment.provider';
+import { cancelInviteCommission, createInviteCommission } from '../affiliate-rules/invite-commission';
 
 export const PAYMENT_PROVIDER_OVERRIDE = 'PAYMENT_PROVIDER_OVERRIDE';
 
@@ -309,6 +310,8 @@ export class PaymentsService {
       const registro = await tx.anexo.findFirst({ where: { bolaoId: cota.bolaoId, cotaId: null, removidoEm: null, visivelParticipantes: true, tipo: { in: ['comprovante_aposta', 'jogos_registrados'] } }, orderBy: { criadoEm: 'desc' }, select: { id: true } });
       if (registro) await tx.notificacao.create({ data: { usuarioId: cota.compradorId, canal: 'push', tipo: 'cota.recibo', payload: { titulo: 'Comprovante disponível', mensagem: 'O comprovante do registro do jogo deste bolão já está disponível e vai anexado neste e-mail. Ele também fica guardado na sua conta.', bolaoId: cota.bolaoId, anexoId: registro.id, cotaId: cota.id, link: '/minha-conta' } } });
     }
+    // Comissão de quem convidou o afiliado: vale mesmo quando a comissão do afiliado é zero.
+    if (settled && cota.afiliadoReferenciaId) await createInviteCommission(tx, { cotaId: cota.id, afiliadoId: cota.afiliadoReferenciaId, base: Number(payment.valorTaxaAdmin) });
     if (settled && cota.afiliadoReferenciaId && Number(payment.valorComissaoAfiliado) > 0) {
       const fee = Number(payment.valorTaxaAdmin);
       await tx.comissao.upsert({
@@ -346,6 +349,7 @@ export class PaymentsService {
         await tx.bolao.update({ where: { id: payment.cota.bolaoId }, data: { cotasVendidas: { decrement: payment.cota.quantidade } } });
       }
       const cancelled = await tx.comissao.updateMany({ where: { cotaId: payment.cotaId, status: StatusComissao.pendente }, data: { status: StatusComissao.cancelada, observacao: `Venda ${status === 'estornado' ? 'estornada' : 'cancelada'} em ${brazilDate()}` } });
+      await cancelInviteCommission(tx, payment.cotaId, `Venda ${status === 'estornado' ? 'estornada' : 'cancelada'} em ${brazilDate()}`);
       const alreadyPaid = await tx.comissao.count({ where: { cotaId: payment.cotaId, status: StatusComissao.paga } });
       await this.audit.record(tx, { entidade: 'pagamento', entidadeId: payment.id, evento: `pagamento.${status}`, atorId: actorId, payloadAntes: payment as unknown as Prisma.InputJsonValue, payloadDepois: { pagamento: current, cota: shareUpdated, comissoesCanceladas: cancelled.count, comissaoJaRepassada: alreadyPaid > 0 } as unknown as Prisma.InputJsonValue });
       if (payment.status === StatusPagamento.confirmado) unwind = { pagamentoId: payment.id, compradorId: payment.cota.compradorId, formaBaixa: payment.formaBaixa, valorBruto: Number(payment.valorBruto) };
@@ -569,10 +573,12 @@ export class PaymentsService {
       if (payment?.status === StatusPagamento.pendente && Date.now() - payment.criadoEm.getTime() < 2 * 3600_000) throw new ConflictException('A cobrança é recente e ainda pode ser paga. Tente de novo em algumas horas.');
       if (payment?.notaFiscal && ['emitida', 'cancelada'].includes(payment.notaFiscal.status)) throw new ConflictException('Há nota fiscal emitida: o histórico fiscal fica guardado.');
       if (share.comissao?.status === StatusComissao.paga) throw new ConflictException('A comissão desta cota já foi paga.');
+      if (await tx.comissaoConvite.count({ where: { cotaId: share.id, status: StatusComissao.paga } })) throw new ConflictException('A comissão de convite desta cota já foi paga.');
       if (share._count.anexos) throw new ConflictException('Há arquivos anexados a esta cota. Remova os anexos antes.');
       if (expiredReservation) await tx.bolao.update({ where: { id: share.bolaoId }, data: { cotasVendidas: { decrement: share.quantidade } } });
       if (payment) await tx.notaFiscal.deleteMany({ where: { pagamentoId: payment.id } });
       await tx.comissao.deleteMany({ where: { cotaId: share.id } });
+      await tx.comissaoConvite.deleteMany({ where: { cotaId: share.id } });
       await tx.mandato.deleteMany({ where: { cotaId: share.id } });
       await tx.pagamento.deleteMany({ where: { cotaId: share.id } });
       await this.audit.record(tx, { entidade: 'cota', entidadeId: share.id, evento: 'cota.registro_excluido', atorId: admin.id, payloadAntes: { status: share.status, quantidade: share.quantidade, pagamento: payment?.status ?? null, bolaoId: share.bolaoId } as unknown as Prisma.InputJsonValue });
@@ -599,11 +605,13 @@ export class PaymentsService {
       const note = payment?.notaFiscal ?? null;
       if (note && note.status === 'emitida' && note.origem !== 'manual') throw new ConflictException('Esta cota tem nota fiscal emitida de verdade. Cancele a nota em Financeiro > Notas fiscais antes de apagar.');
       if (share.comissao && (share.comissao.status === StatusComissao.paga || share.comissao.loteRepasseId)) throw new ConflictException('A comissão desta cota já entrou em um repasse. Ela precisa ficar guardada.');
+      if (await tx.comissaoConvite.count({ where: { cotaId: share.id, status: StatusComissao.paga } })) throw new ConflictException('A comissão de convite desta cota já foi paga. Ela precisa ficar guardada.');
       const counted = share.status !== StatusCota.cancelada && share.status !== StatusCota.estornada;
       if (counted) await tx.bolao.update({ where: { id: share.bolaoId }, data: { cotasVendidas: { decrement: share.quantidade } } });
       if (payment?.status === StatusPagamento.confirmado) unwind = { pagamentoId: payment.id, compradorId: share.compradorId, formaBaixa: payment.formaBaixa, valorBruto: Number(payment.valorBruto) };
       if (payment) await tx.notaFiscal.deleteMany({ where: { pagamentoId: payment.id } });
       await tx.comissao.deleteMany({ where: { cotaId: share.id } });
+      await tx.comissaoConvite.deleteMany({ where: { cotaId: share.id } });
       await tx.mandato.deleteMany({ where: { cotaId: share.id } });
       await tx.cupomUso.deleteMany({ where: { cotaId: share.id } });
       await tx.anexo.updateMany({ where: { cotaId: share.id }, data: { cotaId: null } });
@@ -655,6 +663,7 @@ export class PaymentsService {
       await tx.cota.update({ where: { id: share.id }, data: { status: StatusCota.cancelada } });
       await tx.bolao.update({ where: { id: share.bolaoId }, data: { cotasVendidas: { decrement: share.quantidade } } });
       await tx.comissao.updateMany({ where: { cotaId: share.id, status: StatusComissao.pendente }, data: { status: StatusComissao.cancelada } });
+      await cancelInviteCommission(tx, share.id);
       await this.audit.record(tx, { entidade: 'cota', entidadeId: share.id, evento, atorId: actorId, payloadDepois: { motivo } as unknown as Prisma.InputJsonValue });
     });
     return { cancelada: true };
@@ -766,6 +775,31 @@ export class PaymentsService {
   /** O administrador devolve o valor de uma cota paga (por conta própria, sem pedido do cliente). */
   async refundShare(shareId: string, dto: { devolucao: 'carteira' | 'pix'; resposta?: string }, admin: AuthUser) {
     return this.refundPaidShare(shareId, dto, admin, null);
+  }
+
+  /**
+   * Devolve de uma vez todas as cotas pagas de um bolão que não foi para frente (teste, venda fraca, concurso perdido).
+   * Só para bolão ainda não registrado na lotérica. Cada cota é estornada como no estorno avulso (mesmas travas);
+   * se uma não puder (ex.: nota fiscal emitida), ela fica de fora e aparece na lista de pendências.
+   */
+  async refundPool(poolId: string, dto: { devolucao: 'carteira' | 'pix'; resposta?: string }, admin: AuthUser) {
+    const pool = await this.prisma.bolao.findUnique({ where: { id: poolId }, select: { id: true, status: true } });
+    if (!pool) throw new NotFoundException('Bolão não encontrado.');
+    if (!([StatusBolao.rascunho, StatusBolao.aberto, StatusBolao.fechado, StatusBolao.cancelado] as StatusBolao[]).includes(pool.status)) throw new ConflictException('Este bolão já foi registrado na lotérica: as cotas não podem ser devolvidas em lote.');
+    const shares = await this.prisma.cota.findMany({ where: { bolaoId: poolId, status: StatusCota.paga }, select: { id: true, titularNome: true }, orderBy: { criadoEm: 'asc' }, take: 1000 });
+    if (!shares.length) throw new ConflictException('Não há cotas pagas neste bolão para devolver.');
+    const devolvidas: string[] = [];
+    const pendencias: Array<{ cotaId: string; nome: string; motivo: string }> = [];
+    for (const share of shares) {
+      try {
+        await this.refundPaidShare(share.id, dto, admin, null);
+        devolvidas.push(share.id);
+      } catch (error) {
+        pendencias.push({ cotaId: share.id, nome: share.titularNome, motivo: error instanceof Error ? error.message : 'Não foi possível devolver.' });
+      }
+    }
+    await this.audit.record(this.prisma, { entidade: 'bolao', entidadeId: poolId, evento: 'bolao.cotas_devolvidas', atorId: admin.id, payloadDepois: { devolucao: dto.devolucao, devolvidas: devolvidas.length, pendencias: pendencias.length, motivo: dto.resposta?.trim() || null } as unknown as Prisma.InputJsonValue });
+    return { devolvidas: devolvidas.length, pendencias };
   }
 
   /**

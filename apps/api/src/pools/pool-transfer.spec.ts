@@ -44,4 +44,29 @@ describe('transferência de cotistas: regras', () => {
     expect(confirmed.erros).toEqual([]); expect(confirmed.avisos.length).toBe(1);
     expect(planTransfer({ source: base(), dest: base({ id: 'b' }), shares: [], heldInDest: new Map(), now }).erros).toContain('Não há cotas pagas para transferir.');
   });
+
+  it('outro concurso (ex.: bolão que não saiu passa para a Mega da Virada): só com confirmação', () => {
+    const virada = base({ id: 'b', concursoId: 'virada', concurso: { dataSorteio: new Date('2027-12-31T23:00:00Z') } });
+    const blocked = planTransfer({ source: base(), dest: virada, shares, heldInDest: new Map(), now });
+    expect(blocked.outroConcurso).toBe(true);
+    expect(blocked.erros.join(' ')).toContain('outro concurso');
+    const ok = planTransfer({ source: base(), dest: virada, shares, heldInDest: new Map(), confirmarOutroConcurso: true, now });
+    expect(ok.erros).toEqual([]);
+    expect(ok.avisos.join(' ')).toContain('outro concurso');
+    expect(planTransfer({ source: base(), dest: base({ id: 'b', concursoId: 'virada', valorCota: '25.00' }), shares, heldInDest: new Map(), confirmarOutroConcurso: true, now }).erros.join(' ')).toContain('valor');
+    expect(destinationBlocker(base(), virada, now, { permitirOutroConcurso: true })).toBeNull();
+  });
+
+  it('bolão que perdeu o sorteio sem registro: pode mandar as pessoas para outro concurso, com confirmação', () => {
+    const lost = base({ concurso: { dataSorteio: new Date('2026-11-09T00:00:00Z') } });
+    const dest = base({ id: 'b', concursoId: 'c2' });
+    expect(sourceBlocker(lost, now, { permitirSorteioPassado: true })).toBeNull();
+    const blocked = planTransfer({ source: lost, dest, shares, heldInDest: new Map(), confirmarOutroConcurso: true, now });
+    expect(blocked.sorteioPassado).toBe(true);
+    expect(blocked.erros.join(' ')).toContain('Confirme');
+    const ok = planTransfer({ source: lost, dest, shares, heldInDest: new Map(), confirmarOutroConcurso: true, confirmarSorteioPassado: true, now });
+    expect(ok.erros).toEqual([]);
+    expect(planTransfer({ source: base({ status: 'registrado', concurso: lost.concurso }), dest, shares, heldInDest: new Map(), confirmarOutroConcurso: true, confirmarSorteioPassado: true, now }).erros.join(' ')).toContain('registrado');
+    expect(planTransfer({ source: lost, dest: base({ id: 'b', concurso: lost.concurso }), shares, heldInDest: new Map(), confirmarSorteioPassado: true, now }).erros.join(' ')).toContain('sorteio');
+  });
 });

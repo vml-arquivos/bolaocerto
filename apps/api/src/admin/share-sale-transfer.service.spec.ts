@@ -18,6 +18,8 @@ function setup(over: { share?: any; target?: any } = {}) {
   const target = over.target === undefined ? { id: 'af-new', statusAprovacao: 'aprovado', aprovadoPor: 'p1', comissaoPadraoPct: D(25), codigoAfiliado: 'NEW', usuarioId: 'u-new', usuario: { nome: 'Novo' } } : over.target;
   const tx: any = {
     cota: { update: jest.fn() }, pagamento: { update: jest.fn() },
+    afiliado: { findUnique: jest.fn(async () => null) },
+    comissaoConvite: { findUnique: jest.fn(async () => null), update: jest.fn(), create: jest.fn() },
     comissao: { update: jest.fn(async ({ data }: any) => ({ afiliadoId: data.afiliadoId ?? 'af-old', valor: data.valor ?? D(0.8), status: data.status })), create: jest.fn(async ({ data }: any) => ({ afiliadoId: data.afiliadoId, valor: data.valor, status: data.status })) },
   };
   const prisma: any = { cota: { findUnique: jest.fn().mockResolvedValue(share) }, afiliado: { findUnique: jest.fn().mockResolvedValue(target) }, $transaction: async (fn: any) => fn(tx) };

@@ -5,6 +5,7 @@ import { AuthUser } from '../auth/auth.utils';
 import { AuditService } from '../common/audit.service';
 import { PrismaService } from '../common/prisma.service';
 import { NotificationsService } from '../notifications/notifications.service';
+import { onSaleContestWhere } from './pool-auto-close';
 
 const SOLD: StatusCota[] = [StatusCota.paga, StatusCota.registrada, StatusCota.apurada, StatusCota.premiada];
 const STAFF = ['admin', 'operacao'];
@@ -167,7 +168,8 @@ export class PoolDistributionService {
   async received(user: AuthUser) {
     const affiliate = await this.affiliateOf(user);
     const rows = await this.prisma.bolaoAfiliado.findMany({
-      where: { afiliadoId: affiliate.id, removidoEm: null, bolao: { status: { in: [StatusBolao.aberto, StatusBolao.fechado, StatusBolao.registrado, StatusBolao.apurado] } } },
+      // Só o que ainda está à venda: bolão de concurso que já passou do horário limite (ou já sorteado) sai do painel na hora.
+      where: { afiliadoId: affiliate.id, removidoEm: null, bolao: { status: StatusBolao.aberto, concurso: onSaleContestWhere() } },
       orderBy: { aceitoEm: 'desc' }, take: 100,
       include: { remetente: { select: { nome: true } }, bolao: { include: { concurso: { select: { modalidade: true, numeroConcurso: true, nomeEspecial: true, cutoffAt: true } }, grupo: { select: { nome: true } } } } },
     });
@@ -177,7 +179,7 @@ export class PoolDistributionService {
     const mineAll = await this.prisma.bolaoAfiliado.findMany({ where: { afiliadoId: affiliate.id }, select: { bolaoId: true, removidoEm: true } });
     const state = new Map(mineAll.map((row) => [row.bolaoId, row.removidoEm]));
     const waiting = await this.prisma.distribuicaoBolao.findMany({
-      where: { afiliadoAlvoId: affiliate.id, revogadoEm: null, bolao: { status: StatusBolao.aberto } },
+      where: { afiliadoAlvoId: affiliate.id, revogadoEm: null, bolao: { status: StatusBolao.aberto, concurso: onSaleContestWhere() } },
       orderBy: { criadoEm: 'desc' }, take: 50,
       include: { criador: { select: { nome: true } }, bolao: { include: { concurso: { select: { modalidade: true, numeroConcurso: true, nomeEspecial: true, cutoffAt: true } } } } },
     });

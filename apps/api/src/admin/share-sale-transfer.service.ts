@@ -6,6 +6,7 @@ import { round2 } from '../common/brazil-time';
 import { PrismaService } from '../common/prisma.service';
 import { NotificationsService } from '../notifications/notifications.service';
 import { isSuperAdmin, ownsAffiliate } from './superadmin';
+import { moveInviteCommission } from '../affiliate-rules/invite-commission';
 
 const SOLD: StatusCota[] = [StatusCota.paga, StatusCota.registrada, StatusCota.apurada, StatusCota.premiada];
 const TRANSFERABLE: StatusCota[] = [...SOLD, StatusCota.reservada];
@@ -76,6 +77,8 @@ export class ShareSaleTransferService {
           after = { afiliadoId: saved.afiliadoId, valor: saved.valor.toFixed(2), status: saved.status };
         }
       }
+      // A comissão de quem convidou acompanha o novo afiliado (ou deixa de valer na venda direta).
+      if (sold) await moveInviteCommission(tx, { cotaId: share.id, afiliadoId: targetId, base, observacao: `Venda transferida${reason ? `: ${reason}` : ''}` });
       await this.audit.record(tx, { entidade: 'cota', entidadeId: share.id, evento: 'cota.venda_transferida', atorId: actor.id, payloadAntes: before as Prisma.InputJsonValue, payloadDepois: { afiliadoId: targetId, comissao: after, valorComissaoPagamento: payment ? value.toFixed(2) : null, motivo: reason } as Prisma.InputJsonValue });
       return after;
     });

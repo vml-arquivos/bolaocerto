@@ -4,6 +4,7 @@ import { Prisma } from '@prisma/client';
 import { AuditService } from '../common/audit.service';
 import { PrismaService } from '../common/prisma.service';
 import { evaluateReleaseGate } from '../pools/release-gate';
+import { closeFinishedPools } from '../pools/pool-auto-close';
 import { NotificationsService } from './notifications.service';
 
 /**
@@ -29,6 +30,25 @@ export class PoolReleaseWatcher {
       this.logger.error(`Rotina de liberação/avisos falhou: ${error instanceof Error ? error.message : String(error)}`);
     } finally {
       this.running = false;
+    }
+  }
+
+  private closing = false;
+
+  /** A cada minuto: bolão de concurso que passou do horário limite (ou já sorteado) sai da venda. */
+  @Cron('* * * * *')
+  async closeFinished(): Promise<number> {
+    if (this.closing) return 0;
+    this.closing = true;
+    try {
+      const closed = await closeFinishedPools(this.prisma, this.audit);
+      if (closed.length) this.logger.log(`${closed.length} bolão(ões) saíram da venda: concurso passou do horário limite.`);
+      return closed.length;
+    } catch (error) {
+      this.logger.error(`Fechamento automático de bolões falhou: ${error instanceof Error ? error.message : String(error)}`);
+      return 0;
+    } finally {
+      this.closing = false;
     }
   }
 

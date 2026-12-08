@@ -11,7 +11,7 @@ function setup(share: object | null) {
     $queryRaw: jest.fn(async () => undefined),
     cota: { findUnique: jest.fn(async () => share), delete: del('cota') },
     bolao: { update: jest.fn(async () => { events.push('estoque'); }) },
-    notaFiscal: { deleteMany: del('nota') }, comissao: { deleteMany: del('comissao') }, mandato: { deleteMany: del('mandato') }, pagamento: { deleteMany: del('pagamento') },
+    notaFiscal: { deleteMany: del('nota') }, comissao: { deleteMany: del('comissao') }, comissaoConvite: { deleteMany: jest.fn(async () => ({ count: 0 })), count: jest.fn(async () => 0) }, mandato: { deleteMany: del('mandato') }, pagamento: { deleteMany: del('pagamento') },
   };
   const prisma: any = { $transaction: (fn: any) => fn(tx), cota: { findMany: jest.fn(async () => [{ id: 's1' }]) } };
   const audit: any = { record: jest.fn(async () => undefined) };

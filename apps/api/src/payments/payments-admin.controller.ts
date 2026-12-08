@@ -67,6 +67,12 @@ export class PaymentsAdminController {
     return this.payments.refundShare(id, dto, admin);
   }
 
+  /** Devolve todas as cotas pagas de um bolão não registrado (carteira ou Pix), de uma vez. */
+  @Post('boloes/:id/devolver-cotas')
+  refundPool(@Param('id', ParseUUIDPipe) id: string, @Body() dto: RefundShareDto, @CurrentUser() admin: AuthUser) {
+    return this.payments.refundPool(id, dto, admin);
+  }
+
   /** Apaga o registro de compra que falhou, venceu ou foi cancelada (não era venda). */
   @Post('cotas/limpar-falhas')
   purgeFailed(@Query('bolaoId') poolId: string | undefined, @CurrentUser() admin: AuthUser) {

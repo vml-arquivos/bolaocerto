@@ -5,6 +5,7 @@ import { Fragment, useCallback, useEffect, useMemo, useState } from 'react';
 import { modalityNames } from '../../lib/domain';
 import { money, dateTime, dateOnly, statusLabel, statusClass, fetchAdmin, SectionHeading, Panel, Empty, Table } from './shared';
 import type { AdminCtx, RecordValue } from './shared';
+import { InviteCommissionsPanel } from './invite-commission';
 
 /* Comissões por afiliado: uma linha por afiliado com o total a receber e o extrato de cada cota.
    Abas: A pagar (pendentes), Pagas e Canceladas. Filtros por afiliado, mês e período. */
@@ -184,5 +185,6 @@ export function CommissionsView({ ctx }: { ctx: AdminCtx }) {
         {data?.limitado && <p className="comm-note">Mostrando as 10.000 comissões mais recentes. Use os filtros de mês ou período para ver o restante.</p>}
       </>}
     </Panel>
+    <InviteCommissionsPanel notify={notify} />
   </>;
 }

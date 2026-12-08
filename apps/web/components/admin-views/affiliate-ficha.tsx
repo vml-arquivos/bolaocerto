@@ -7,6 +7,7 @@ import { fetchPdf, PdfPreview } from '../pdf-preview';
 import { LevelBadge } from '../admin-affiliate-level';
 import { dateOnly, dateTime, fetchAdmin, money, statusClass, statusLabel } from './shared';
 import type { RecordValue } from './shared';
+import { InviterInfo } from './invite-commission';
 import { FichaEmpty, FichaGrid, FichaHead, FichaSection, FichaStats, InfoList, KYC_TEXT, phoneText } from './ficha';
 
 type Notify = (type: 'success' | 'error', text: string) => void;
@@ -67,7 +68,9 @@ export function AffiliateFicha({ id, notify, onClose, onEdit, onChanged }: { id:
               ['Código', <code key="c">{data.codigoAfiliado}</code>], ['Comissão', `${Number(data.comissaoPadraoPct ?? 0).toLocaleString('pt-BR')}%`],
               ['Limite por bolão', data.nivel ? `${data.nivel.maxCotas} cotas · cota até ${money(data.nivel.maxValorCota)}` : null],
               ['Pix para repasse', data.chavePixRepasse ?? u.chavePix], ['Cadastro', dateOnly(data.criadoEm)], ['Aprovado em', data.aprovadoEm ? dateOnly(data.aprovadoEm) : null],
-              ['Indicado por', data.indicadoPor ? `${data.indicadoPor.nome} (${data.indicadoPor.codigo})` : 'Direto'], ['Verificação', KYC_TEXT[u.statusKyc] ?? u.statusKyc],
+              ['Indicado por', data.indicadoPor ? `${data.indicadoPor.nome} (${data.indicadoPor.codigo})` : 'Direto'],
+              ['Convidado por', <InviterInfo key="convite" affiliateId={data.id} convite={data.convite} notify={notify} onSaved={() => { void load(); onChanged?.(); }} />],
+              ['Verificação', KYC_TEXT[u.statusKyc] ?? u.statusKyc],
             ]} />
           </FichaSection>
           <FichaSection title="Contratos">

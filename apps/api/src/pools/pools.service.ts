@@ -17,6 +17,7 @@ import { getLotteryRule, validateGame } from '@bolaocerto/shared-types';
 import { CreatePoolDto, DefinePoolNumbersDto, GenerateGamesDto, PoolGameDto, UpdatePoolDto } from './pools.dto';
 import { evaluateReleaseGate } from './release-gate';
 import { effectiveSaleWindow, parseSalesRules, saleWindow } from './sales-rules';
+import { onSaleContestWhere } from './pool-auto-close';
 
 @Injectable()
 export class PoolsService {
@@ -69,8 +70,9 @@ export class PoolsService {
     return this.toPublic(pool);
   }
 
+  /** Página do grupo é área de venda: só bolão aberto de concurso que ainda não passou do horário limite. */
   async getGroupBySlug(slug: string) {
-    const group = await this.prisma.grupo.findUnique({ where: { slug }, include: { _count: { select: { membros: true } }, boloes: { where: { status: { in: [StatusBolao.aberto, StatusBolao.fechado, StatusBolao.registrado, StatusBolao.apurado] } }, include: { concurso: true, grupo: true, jogos: { orderBy: { ordem: 'asc' } } }, orderBy: { criadoEm: 'desc' }, take: 50 }, boloesOfertados: { where: { status: StatusBolao.aberto }, include: { concurso: true, grupo: true, jogos: { orderBy: { ordem: 'asc' } } }, orderBy: { criadoEm: 'desc' }, take: 50 } } });
+    const group = await this.prisma.grupo.findUnique({ where: { slug }, include: { _count: { select: { membros: true } }, boloes: { where: { status: StatusBolao.aberto, concurso: onSaleContestWhere() }, include: { concurso: true, grupo: true, jogos: { orderBy: { ordem: 'asc' } } }, orderBy: { criadoEm: 'desc' }, take: 50 }, boloesOfertados: { where: { status: StatusBolao.aberto, concurso: onSaleContestWhere() }, include: { concurso: true, grupo: true, jogos: { orderBy: { ordem: 'asc' } } }, orderBy: { criadoEm: 'desc' }, take: 50 } } });
     if (!group) throw new NotFoundException('Grupo não encontrado.');
     return { id: group.id, nome: group.nome, slug: group.slug, tipo: group.tipo, descricao: group.descricao, totalMembros: group._count?.membros ?? 0, boloes: [...group.boloes, ...(group.boloesOfertados ?? []).filter((pool) => !group.boloes.some((own) => own.id === pool.id))].sort((a, b) => b.criadoEm.getTime() - a.criadoEm.getTime()).map((pool) => this.toPublic(pool)) };
   }
@@ -392,6 +394,21 @@ export class PoolsService {
       if (current.status !== 'aberto') throw new ConflictException('Bolão já não está aberto.');
       const result = await tx.bolao.update({ where: { id }, data: { status: StatusBolao.fechado, editadoPor: user.id, editadoEm: new Date() } });
       await this.audit.record(tx, { entidade: 'bolao', entidadeId: id, evento: 'bolao.fechado', atorId: user.id, payloadDepois: result as unknown as Prisma.InputJsonValue });
+      return result;
+    });
+    return { id: updated.id, status: updated.status };
+  }
+
+  async reopen(id: string, user: AuthUser) {
+    if (user.papel !== 'admin') throw new ForbiddenException('Somente administradores podem reabrir a venda.');
+    const updated = await this.prisma.$transaction(async (tx) => {
+      await tx.$queryRaw`SELECT id FROM boloes WHERE id = ${id}::uuid FOR UPDATE`;
+      const current = await tx.bolao.findUnique({ where: { id }, include: { concurso: { include: { resultado: { select: { id: true } } } } } });
+      if (!current) throw new NotFoundException('Bolão não encontrado.');
+      if (current.status !== StatusBolao.fechado) throw new ConflictException('Só dá para reabrir a venda de um bolão fechado.');
+      if (current.concurso.resultado || current.concurso.cutoffAt.getTime() <= Date.now() || current.concurso.status !== 'aberto') throw new ConflictException('O concurso deste bolão já passou do horário limite. Para vender de novo, use "Trocar concurso" ou transfira os cotistas para outro bolão.');
+      const result = await tx.bolao.update({ where: { id }, data: { status: StatusBolao.aberto, editadoPor: user.id, editadoEm: new Date() } });
+      await this.audit.record(tx, { entidade: 'bolao', entidadeId: id, evento: 'bolao.reaberto', atorId: user.id, payloadAntes: { status: current.status }, payloadDepois: { status: result.status } });
       return result;
     });
     return { id: updated.id, status: updated.status };

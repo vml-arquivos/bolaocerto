@@ -81,6 +81,18 @@ describe('LotteriesService.createFestival / updateFestival', () => {
     expect(db.rows[0]).toMatchObject({ status: 'aberto', especial: 'mega-da-virada' });
   });
 
+  it('dá para abrir a Mega da Virada do ano seguinte (ex.: 31/12/2027) junto com a deste ano', async () => {
+    const { service, db } = svc();
+    const thisYear = await service.createFestival({ especial: 'mega-da-virada', dataSorteio: '2027-01-01' }, 'admin1');
+    const nextYear = await service.createFestival({ especial: 'mega-da-virada', dataSorteio: '2027-12-31' }, 'admin1');
+    expect(nextYear).toMatchObject({ modalidade: 'megasena', nomeEspecial: 'Mega da Virada', numeroDefinido: false, numeroConcurso: -20271231 });
+    expect(thisYear.numeroConcurso).not.toBe(nextYear.numeroConcurso);
+    const saved = db.rows.find((row) => row.numeroConcurso === -20271231) as Row & { cutoffAt: Date };
+    expect(saved).toMatchObject({ status: 'aberto' });
+    expect(saved.cutoffAt.getTime()).toBeLessThan(saved.dataSorteio.getTime());
+    expect(saved.cutoffAt.getTime()).toBeGreaterThan(Date.now());
+  });
+
   it('com número oficial já nasce definido; repetir a mesma festa dá conflito', async () => {
     const { service } = svc();
     const day = future();

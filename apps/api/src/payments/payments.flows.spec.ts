@@ -24,6 +24,7 @@ function setup(options: { payment?: unknown; cota?: unknown; provider?: Partial<
     afiliado: { findUnique: jest.fn().mockResolvedValue({ usuarioId: 'seller-user' }) },
     pagamento: { findUniqueOrThrow: jest.fn().mockImplementation(() => Promise.resolve({ ...(options.payment as object ?? payment()), cota: options.cota ?? cota() })), update: jest.fn().mockImplementation(({ data }) => Promise.resolve({ ...payment(), ...data, valorBruto: new Prisma.Decimal(100) })) },
     comissao: { upsert: jest.fn().mockResolvedValue({}), updateMany: jest.fn().mockResolvedValue({ count: 1 }), count: jest.fn().mockResolvedValue(0) },
+    comissaoConvite: { upsert: jest.fn().mockResolvedValue({}), updateMany: jest.fn().mockResolvedValue({ count: 0 }), count: jest.fn().mockResolvedValue(0), deleteMany: jest.fn().mockResolvedValue({ count: 0 }) },
   };
   const basePayment = (options.payment ?? payment()) as Record<string, unknown>;
   const prisma = {
@@ -53,6 +54,27 @@ describe('PaymentsService — confirmação', () => {
     expect(tx.cota.update).toHaveBeenCalledWith(expect.objectContaining({ data: expect.objectContaining({ status: StatusCota.paga }) }));
     expect(tx.comissao.upsert).toHaveBeenCalledTimes(1);
     expect(tx.bolao.update).not.toHaveBeenCalled();
+  });
+
+  it('venda do afiliado convidado por um administrador gera também a comissão de quem convidou (10% da taxa)', async () => {
+    const { service, tx } = setup();
+    tx.afiliado.findUnique.mockImplementation(async (args: { select?: Record<string, unknown> }) => args.select?.convidadoPor
+      ? { usuarioId: 'seller-user', comissaoConvitePct: null, convidadoPor: { id: 'admin-9', papel: 'admin', desativadoEm: null } }
+      : { usuarioId: 'seller-user' });
+    await service.confirmPayment('inv_1', undefined, 100);
+    expect(tx.comissao.upsert).toHaveBeenCalledTimes(1);
+    expect(tx.comissaoConvite.upsert).toHaveBeenCalledTimes(1);
+    const created = tx.comissaoConvite.upsert.mock.calls[0][0].create;
+    expect(created).toMatchObject({ usuarioId: 'admin-9', afiliadoId: 'af-1', cotaId: 'cota-1', status: StatusComissao.pendente });
+    expect(Number(created.valor)).toBe(2.59);
+    expect(Number(created.percentual)).toBe(10);
+  });
+
+  it('afiliado sem quem convidou: só a comissão dele, nada de comissão de convite', async () => {
+    const { service, tx } = setup();
+    await service.confirmPayment('inv_1', undefined, 100);
+    expect(tx.comissao.upsert).toHaveBeenCalledTimes(1);
+    expect(tx.comissaoConvite.upsert).not.toHaveBeenCalled();
   });
 
   it('quem paga depois de o registro do jogo ter sido enviado recebe o comprovante na hora', async () => {

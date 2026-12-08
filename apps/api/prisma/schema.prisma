@@ -146,6 +146,8 @@ model Usuario {
   documentosRevisados   KycDocumento[] @relation("revisor_kyc")
   boloesEditados        Bolao[]       @relation("editor_bolao")
   afiliadosAprovados    Afiliado[]    @relation("aprovador_afiliado")
+  afiliadosConvidados   Afiliado[]    @relation("convidador_afiliado")
+  comissoesConvite      ComissaoConvite[] @relation("beneficiario_comissao_convite")
   convitesCriados       Convite[]    @relation("criador_convite")
   convitesUsados        Convite[]    @relation("usuario_convite_usado")
   repassesCriados       RepasseLote[] @relation("criador_repasse")
@@ -268,6 +270,10 @@ model Afiliado {
   aprovadoPor           String?         @map("aprovado_por") @db.Uuid
   aprovadoEm            DateTime?       @map("aprovado_em")
   parentAfiliadoId      String?         @map("parent_afiliado_id") @db.Uuid
+  /// Administrador que convidou ou cadastrou o afiliado. Ganha a comissão de convite sobre as vendas dele.
+  convidadoPorUsuarioId String?         @map("convidado_por_usuario_id") @db.Uuid
+  /// Percentual da comissão de convite só deste afiliado (vazio = usa o padrão do sistema).
+  comissaoConvitePct    Decimal?        @map("comissao_convite_pct") @db.Decimal(5,2)
   /// RG, órgão emissor, nacionalidade, estado civil e profissão informados para o contrato.
   dadosContrato         Json?           @map("dados_contrato")
   /// Documento de identidade (frente e verso), resultado da leitura automática e conferência da administração.
@@ -275,6 +281,7 @@ model Afiliado {
   criadoEm              DateTime        @default(now()) @map("criado_em")
   usuario               Usuario         @relation(fields: [usuarioId], references: [id], onDelete: Cascade)
   aprovador             Usuario?       @relation("aprovador_afiliado", fields: [aprovadoPor], references: [id])
+  convidadoPor          Usuario?       @relation("convidador_afiliado", fields: [convidadoPorUsuarioId], references: [id], onDelete: SetNull)
   parentAfiliado        Afiliado?      @relation("rede_afiliados", fields: [parentAfiliadoId], references: [id], onDelete: SetNull)
   indicados             Afiliado[]     @relation("rede_afiliados")
   grupos               Grupo[]
@@ -284,9 +291,11 @@ model Afiliado {
   boloesRecebidos      BolaoAfiliado[]
   distribuicoesAlvo    DistribuicaoBolao[]
   comissoes            Comissao[]
+  comissoesConvite     ComissaoConvite[]
   contratos            Contrato[]
 
   @@index([parentAfiliadoId])
+  @@index([convidadoPorUsuarioId])
   @@map("afiliados")
 }
 
@@ -440,6 +449,7 @@ model Cota {
   mandato               Mandato?
   pagamento             Pagamento?
   comissao              Comissao?
+  comissaoConvite       ComissaoConvite?
   anexos                Anexo[]
   cupomUso              CupomUso?
   pedidosCancelamento   PedidoCancelamento[]
@@ -588,6 +598,29 @@ model Comissao {
   @@index([status, criadoEm])
   @@index([loteRepasseId])
   @@map("comissoes")
+}
+
+/// Comissão de quem convidou o afiliado: um percentual sobre a mesma taxa de administração da venda do afiliado.
+model ComissaoConvite {
+  id             String         @id @default(dbgenerated("gen_random_uuid()")) @db.Uuid
+  usuarioId      String         @map("usuario_id") @db.Uuid
+  afiliadoId     String         @map("afiliado_id") @db.Uuid
+  cotaId         String         @unique @map("cota_id") @db.Uuid
+  valor          Decimal        @db.Decimal(10,2)
+  baseCalculo    Decimal?       @map("base_calculo") @db.Decimal(10,2)
+  percentual     Decimal?       @db.Decimal(5,2)
+  status         StatusComissao @default(pendente)
+  pagoPor        String?        @map("pago_por") @db.Uuid
+  pagoEm         DateTime?      @map("pago_em")
+  observacao     String?
+  criadoEm       DateTime       @default(now()) @map("criado_em")
+  usuario        Usuario        @relation("beneficiario_comissao_convite", fields: [usuarioId], references: [id])
+  afiliado       Afiliado       @relation(fields: [afiliadoId], references: [id], onDelete: Cascade)
+  cota           Cota           @relation(fields: [cotaId], references: [id], onDelete: Cascade)
+
+  @@index([usuarioId, status])
+  @@index([status, criadoEm])
+  @@map("comissoes_convite")
 }
 
 model Notificacao {

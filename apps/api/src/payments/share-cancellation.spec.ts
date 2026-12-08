@@ -14,6 +14,7 @@ function setup(share: any, extra: { request?: any; shareAfter?: any } = {}) {
     cota: { findUniqueOrThrow: jest.fn(async () => share), update: jest.fn(async () => undefined) },
     bolao: { update: jest.fn(async () => undefined) },
     comissao: { updateMany: jest.fn(async () => ({ count: 0 })) },
+    comissaoConvite: { updateMany: jest.fn(async () => ({ count: 0 })) },
     usuario: { findMany: jest.fn(async () => [{ id: 'adm1' }, { id: 'adm2' }]) },
     notificacao: { create: jest.fn(async () => undefined), createMany: jest.fn(async () => undefined) },
     pedidoCancelamento: { findFirst: jest.fn(async () => null), create: jest.fn(async (args: any) => ({ id: 'r1', status: 'pendente', ...args.data })), updateMany: jest.fn(async () => ({ count: 1 })) },

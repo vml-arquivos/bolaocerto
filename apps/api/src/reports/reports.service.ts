@@ -8,6 +8,7 @@ import { evaluateReleaseGate } from '../pools/release-gate';
 import { buildCsv, buildXlsx, Column, formatCpf, formatDateBr, maskCpf, Row, Sheet } from './export.util';
 import { brl, buildPdfReport, PdfKpi, PdfSection } from './pdf.util';
 import { ReportQueryDto } from './reports.dto';
+import { inviteCommissionTotals } from '../affiliate-rules/invite-commission';
 
 /** Conteúdo do PDF: títulos, indicadores e tabelas (colunas escolhidas para caber na página). */
 export interface PdfSpec { title: string; subtitle?: string; kpis?: PdfKpi[]; sections: PdfSection[] }
@@ -181,13 +182,17 @@ export class ReportsService {
     const gross = Number(totals._sum.valorBruto ?? 0);
     const fees = Number(totals._sum.valorTaxaAdmin ?? 0);
     const commissionTotal = (commissionMap[StatusComissao.pendente] ?? 0) + (commissionMap[StatusComissao.paga] ?? 0);
+    // Comissão de quem convidou o afiliado também sai da taxa de administração.
+    const invite = await inviteCommissionTotals(this.prisma, range ? { criadoEm: range } : {});
+    const inviteTotal = invite.pendente + invite.paga;
     const result = {
       periodo: { de: query.de ?? null, ate: query.ate ?? null },
       receitaBruta: round2(gross),
       custoJogos: round2(Number(totals._sum.valorCustoBilhete ?? 0)),
       taxaAdministracao: round2(fees),
       comissoes: { pendente: round2(commissionMap[StatusComissao.pendente] ?? 0), paga: round2(commissionMap[StatusComissao.paga] ?? 0), cancelada: round2(commissionMap[StatusComissao.cancelada] ?? 0), total: round2(commissionTotal) },
-      resultadoLiquidoPlataforma: round2(fees - commissionTotal),
+      comissoesConvite: { pendente: invite.pendente, paga: invite.paga, cancelada: invite.cancelada, total: round2(inviteTotal) },
+      resultadoLiquidoPlataforma: round2(fees - commissionTotal - inviteTotal),
       pagamentosConfirmados: totals._count,
       ticketMedio: totals._count ? round2(gross / totals._count) : 0,
       aReceber: { valorAguardando: round2(waitingValue), valorVencido: round2(overdueValue) },
@@ -208,6 +213,8 @@ export class ReportsService {
       { indicador: 'A receber (reservas dentro do prazo)', valor: result.aReceber.valorAguardando },
       { indicador: 'Vencido (reservas expiradas)', valor: result.aReceber.valorVencido },
       { indicador: 'Pagamentos sem cota (estornar)', valor: result.pagamentosSemCotaParaEstorno },
+      { indicador: 'Comissões de quem convidou o afiliado (a pagar)', valor: result.comissoesConvite.pendente },
+      { indicador: 'Comissões de quem convidou o afiliado (pagas)', valor: result.comissoesConvite.paga },
     ];
     const indicatorColumns: Column[] = [{ key: 'indicador', header: 'Indicador', width: 50 }, { key: 'valor', header: 'Valor', type: 'text', width: 22 }];
     const display: Row[] = indicators.map((row, index) => ({ indicador: row.indicador, valor: index === 6 || index === 10 ? String(row.valor) : brl(Number(row.valor)) }));
@@ -222,7 +229,7 @@ export class ReportsService {
         { label: 'Receita bruta', value: brl(result.receitaBruta), hint: `${result.pagamentosConfirmados} pagamentos` },
         { label: 'Custo dos jogos', value: brl(result.custoJogos) },
         { label: 'Taxa de administração', value: brl(result.taxaAdministracao) },
-        { label: 'Comissões', value: brl(result.comissoes.total) },
+        { label: 'Comissões', value: brl(round2(result.comissoes.total + result.comissoesConvite.total)) },
         { label: 'Resultado da plataforma', value: brl(result.resultadoLiquidoPlataforma) },
       ],
       sections: [

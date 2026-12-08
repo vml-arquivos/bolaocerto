@@ -116,7 +116,7 @@ export class AuthService {
             ...(invite.comissaoPct ? { comissaoPadraoPct: invite.comissaoPct } : {}),
             parentAfiliadoId: originAffiliateId ?? undefined,
             chavePixRepasse: dto.chavePixRepasse?.trim() || undefined,
-            ...(approvedByAdmin ? { aprovadoPor: invite.criadoPorUsuario!.id, aprovadoEm: new Date() } : {}),
+            ...(approvedByAdmin ? { aprovadoPor: invite.criadoPorUsuario!.id, aprovadoEm: new Date(), convidadoPorUsuarioId: invite.criadoPorUsuario!.id } : {}),
           },
         });
         if (contract?.aprovado) {
