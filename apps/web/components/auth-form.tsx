@@ -13,7 +13,7 @@ import { IDLE_NOTICE } from '../lib/idle-session';
 export type InviteContract = { texto: string; hash: string; versao: string; aprovado: boolean };
 export type InviteView = { codigo: string; tipo: 'afiliado' | 'cliente' | 'indicacao' | 'equipe'; papel?: 'operacao' | 'admin' | null; convidadoPor: string | null; email: string | null; grupo: string | null; comissaoPct?: string | null; contrato?: InviteContract | null };
 
-export function AuthForm({ mode, audience = 'cliente', invite }: { mode: 'login' | 'register'; audience?: 'cliente' | 'admin' | 'afiliado'; invite?: InviteView | null }) {
+export function AuthForm({ mode, audience = 'cliente', invite }: { mode: 'login' | 'register'; audience?: 'cliente' | 'admin' | 'afiliado' | 'loterica'; invite?: InviteView | null }) {
   const [message, setMessage] = useState('');
   const [idleNotice, setIdleNotice] = useState(false);
   useEffect(() => { if (mode === 'login' && new URLSearchParams(window.location.search).get('motivo') === 'inatividade') setIdleNotice(true); }, [mode]);
@@ -54,6 +54,13 @@ export function AuthForm({ mode, audience = 'cliente', invite }: { mode: 'login'
         await fetch('/api/v1/auth/logout', { method: 'POST', credentials: 'include' }).catch(() => undefined);
         throw new Error(authenticatedUser?.papel === 'afiliado' ? 'Esta conta é de afiliado e não entra no painel da equipe. Faça login pelo aplicativo BL Afiliado (ou em /afiliado/entrar).' : 'Esta conta é de cliente e não entra no painel da equipe. Para comprar cotas, use o aplicativo Bolão Livre.');
       }
+      if (audience === 'loterica') {
+        // A área da lotérica confere se a conta está ligada a uma lotérica parceira ativa.
+        const check = await fetch('/api/v1/loterica/me', { credentials: 'include' }).catch(() => null);
+        if (check?.ok) { window.location.href = '/loterica'; return; }
+        await fetch('/api/v1/auth/logout', { method: 'POST', credentials: 'include' }).catch(() => undefined);
+        throw new Error('Esta conta não está ligada a uma lotérica parceira ativa. Fale com a equipe do BL.');
+      }
       if (audience === 'afiliado') {
         if (authenticatedUser?.papel === 'afiliado') { window.location.href = landingFor('afiliado', new URLSearchParams(window.location.search).get('next')); return; }
         await fetch('/api/v1/auth/logout', { method: 'POST', credentials: 'include' }).catch(() => undefined);
@@ -80,7 +87,7 @@ export function AuthForm({ mode, audience = 'cliente', invite }: { mode: 'login'
       <label className="field-check"><input type="checkbox" name="maiorDeIdade" required /> <span>Declaro que tenho 18 anos ou mais.</span></label>
     </fieldset>}
     {idleNotice && !message && <div className="form-message" role="status">{IDLE_NOTICE}</div>}
-    {message && <div className="form-message form-error" role="alert">{message}</div>}<button className="button button-primary" disabled={loading}>{loading ? 'Aguarde…' : audience === 'admin' ? 'Logar no painel' : audience === 'afiliado' ? 'Logar como afiliado' : mode === 'login' ? 'Logar no BL' : asAffiliate ? 'Completar meu cadastro' : 'Criar minha conta'}</button>
+    {message && <div className="form-message form-error" role="alert">{message}</div>}<button className="button button-primary" disabled={loading}>{loading ? 'Aguarde…' : audience === 'admin' ? 'Logar no painel' : audience === 'afiliado' ? 'Logar como afiliado' : audience === 'loterica' ? 'Entrar na área da lotérica' : mode === 'login' ? 'Logar no BL' : asAffiliate ? 'Completar meu cadastro' : 'Criar minha conta'}</button>
     {audience === 'cliente' && <p className="form-foot">{mode === 'login' ? <>Ainda não tem conta? <Link href="/cadastro">Cadastre-se</Link></> : <>Já possui conta? <Link href="/login">Logar</Link></>}</p>}
   </form>;
 }

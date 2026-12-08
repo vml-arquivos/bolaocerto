@@ -19,7 +19,7 @@ export const STAFF_VIEWS = ['operacao'] as const;
 /** Telas só da conta principal do sistema (a API também bloqueia os demais administradores). */
 export const SUPERADMIN_VIEWS = ['conexoes', 'integ-nfse', 'integ-pagamentos', 'integ-caixa', 'auditoria', 'configuracoes', 'documentos'] as const;
 
-const SHARED_PREFIXES = ['/boloes', '/aplicativo', '/minha-conta', '/resultados', '/estatisticas', '/checkout'];
+const SHARED_PREFIXES = ['/boloes', '/aplicativo', '/minha-conta', '/resultados', '/estatisticas', '/checkout', '/loterica'];
 const ALLOWED_NEXT: Record<Papel, string[]> = {
   cotista: SHARED_PREFIXES,
   afiliado: [...SHARED_PREFIXES, '/afiliado', '/bolao-afiliado'],

@@ -131,6 +131,7 @@ model Usuario {
   atualizadoEm          DateTime      @updatedAt @map("atualizado_em")
   kycDocumentos         KycDocumento[]
   lotericasOperadas     LotericaParceira[] @relation("operador_loterica")
+  mensagensLoterica     MensagemLoterica[] @relation("autor_mensagem_loterica")
   afiliado              Afiliado?
   indicadoPorAfiliadoId String?       @map("indicado_por_afiliado_id") @db.Uuid
   indicadoPorAfiliado   Afiliado?     @relation("usuarios_indicados", fields: [indicadoPorAfiliadoId], references: [id], onDelete: SetNull)
@@ -202,11 +203,33 @@ model LotericaParceira {
   percentualRepasse     Decimal   @default(0) @map("percentual_repasse") @db.Decimal(5,2)
   statusContrato        String    @default("ativo") @map("status_contrato") @db.VarChar(20)
   usuarioOperacionalId  String?   @map("usuario_operacional_id") @db.Uuid
+  /// Contato da lotérica (aparece para a equipe).
+  telefone              String?   @db.VarChar(20)
+  email                 String?   @db.VarChar(180)
   criadoEm              DateTime  @default(now()) @map("criado_em")
   usuarioOperacional    Usuario?  @relation("operador_loterica", fields: [usuarioOperacionalId], references: [id])
   boloes                Bolao[]
+  mensagens             MensagemLoterica[]
 
   @@map("lotericas_parceiras")
+}
+
+/// Conversa entre a equipe do BL e a lotérica parceira (pode citar um bolão).
+model MensagemLoterica {
+  id          String           @id @default(dbgenerated("gen_random_uuid()")) @db.Uuid
+  lotericaId  String           @map("loterica_id") @db.Uuid
+  bolaoId     String?          @map("bolao_id") @db.Uuid
+  autorId     String           @map("autor_id") @db.Uuid
+  daEquipe    Boolean          @default(true) @map("da_equipe")
+  texto       String           @db.VarChar(2000)
+  lidaEm      DateTime?        @map("lida_em")
+  criadoEm    DateTime         @default(now()) @map("criado_em")
+  loterica    LotericaParceira @relation(fields: [lotericaId], references: [id], onDelete: Cascade)
+  bolao       Bolao?           @relation(fields: [bolaoId], references: [id], onDelete: SetNull)
+  autor       Usuario          @relation("autor_mensagem_loterica", fields: [autorId], references: [id])
+
+  @@index([lotericaId, criadoEm])
+  @@map("mensagens_loterica")
 }
 
 model ConfigLoteria {
@@ -361,6 +384,9 @@ model Bolao {
   taxaAdministracaoPct  Decimal             @map("taxa_administracao_pct") @db.Decimal(5,2)
   modeloOperacional     ModeloOperacional   @map("modelo_operacional")
   lotericaParceiraId    String?             @map("loterica_parceira_id") @db.Uuid
+  /// Quando os jogos foram enviados à lotérica parceira para registrar e quando ela abriu.
+  lotericaEnviadoEm     DateTime?           @map("loterica_enviado_em")
+  lotericaVistoEm       DateTime?           @map("loterica_visto_em")
   status                StatusBolao         @default(aberto)
   comprovanteUrl        String?             @map("comprovante_url")
   registradoEm          DateTime?           @map("registrado_em")
@@ -390,6 +416,7 @@ model Bolao {
   criadoEm              DateTime            @default(now()) @map("criado_em")
   concurso              Concurso            @relation(fields: [concursoId], references: [id])
   grupo                 Grupo               @relation(fields: [grupoId], references: [id])
+  mensagensLoterica     MensagemLoterica[]
   ofertaBlGrupo         Grupo?              @relation("oferta_bl_grupo", fields: [ofertaBlGrupoId], references: [id], onDelete: SetNull)
   criador               Usuario            @relation("criador_bolao", fields: [criadoPor], references: [id])
   lotericaParceira      LotericaParceira?  @relation(fields: [lotericaParceiraId], references: [id])

@@ -20,6 +20,7 @@ import { StatisticsModule } from './statistics/statistics.module';
 import { NotificationsModule } from './notifications/notifications.module';
 import { AccountModule } from './account/account.module';
 import { OperationModule } from './operation/operation.module';
+import { LotericasModule } from './lotericas/lotericas.module';
 import { AttachmentsModule } from './attachments/attachments.module';
 import { SystemModule } from './system/system.module';
 import { HomeModule } from './home/home.module';
@@ -58,6 +59,7 @@ import { HealthController } from './health.controller';
     HomeModule,
     NumbersModule,
     OperationModule,
+    LotericasModule,
     LegalModule,
     FunnelModule,
     ConferidorModule,

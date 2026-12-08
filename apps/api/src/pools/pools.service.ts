@@ -475,6 +475,11 @@ export class PoolsService {
       await this.audit.record(tx, { entidade: 'bolao', entidadeId: id, evento: 'bolao.numeros_definidos', atorId: user.id, payloadDepois: { jogos: games.map((game) => game.numeros), custoRegistroCentavos: pricedTotal } as unknown as Prisma.InputJsonValue });
       const buyers = await tx.cota.findMany({ where: { bolaoId: id, status: { in: [StatusCota.paga, StatusCota.registrada] } }, select: { compradorId: true }, distinct: ['compradorId'] });
       if (buyers.length) await tx.notificacao.createMany({ data: buyers.map((buyer) => ({ usuarioId: buyer.compradorId, canal: 'push', tipo: 'bolao.numeros_definidos', payload: { titulo: 'Os números do bolão foram definidos', mensagem: 'Já dá para ver os jogos do seu bolão na página dele.', link: `/boloes/${id}` } })) });
+      // Bolão já enviado para a lotérica: ela é avisada de que os números chegaram.
+      if (pool.lotericaParceiraId && pool.lotericaEnviadoEm) {
+        const partner = await tx.lotericaParceira.findUnique({ where: { id: pool.lotericaParceiraId }, select: { usuarioOperacionalId: true, statusContrato: true } });
+        if (partner?.usuarioOperacionalId && partner.statusContrato === 'ativo') await tx.notificacao.create({ data: { usuarioId: partner.usuarioOperacionalId, canal: 'push', tipo: 'loterica.numeros_definidos', payload: { titulo: 'Números prontos para registrar', mensagem: 'A equipe do BL definiu os números de um bolão que está com você. Já dá para registrar.', link: '/loterica' } } });
+      }
     });
     return { ...(await this.getPublicById(id)), aviso };
   }

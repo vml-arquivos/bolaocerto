@@ -46,7 +46,7 @@ export function InstallAppButton({ label = 'Instalar aplicativo', hideWhenInstal
 }
 export function PwaRegister() {
   const pathname = usePathname();
-  const staff = /^\/(admin|afiliado|operacao)(\/|$)/.test(pathname);
+  const staff = /^\/(admin|afiliado|operacao|loterica)(\/|$)/.test(pathname);
   // Painel e área do afiliado são aplicativos próprios: também recebem o aviso de nova versão.
   const adminApp = /^\/(admin|afiliado)(\/|$)/.test(pathname);
   const { prompt, installed } = useInstallState();
