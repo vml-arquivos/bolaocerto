@@ -170,7 +170,7 @@ export class HomeService {
   async getForAdmin() {
     const [config, pools] = await Promise.all([
       this.getConfig(),
-      this.prisma.bolao.findMany({ where: { status: 'aberto' }, orderBy: { criadoEm: 'desc' }, take: 100, include: { concurso: true, grupo: { select: { nome: true } } } }),
+      this.prisma.bolao.findMany({ where: { status: 'aberto', teste: false, arquivadoEm: null }, orderBy: { criadoEm: 'desc' }, take: 100, include: { concurso: true, grupo: { select: { nome: true } } } }),
     ]);
     return {
       config,

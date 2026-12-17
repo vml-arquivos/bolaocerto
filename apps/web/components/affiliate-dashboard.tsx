@@ -5,6 +5,7 @@ import { useRouter, useSearchParams } from 'next/navigation';
 import { AffiliateContract } from './legal-document';
 import { FormEvent, useEffect, useMemo, useState } from 'react';
 import { AffiliateSales } from './affiliate-sales';
+import { StatementPanel } from './statement-panel';
 import { AffiliateCrm } from './affiliate-crm';
 import { AffiliatePanelBoard } from './affiliate-panel';
 import { AffiliateQuotas } from './affiliate-quotas';
@@ -138,6 +139,7 @@ export function AffiliateDashboard() {
     {tab === 'clientes' && <AffiliateCrm />}
     {tab === 'cotas' && <AffiliateQuotas />}
     {tab === 'vendas' && <AffiliateSales />}
+    {tab === 'vendas' && <StatementPanel endpoint="/api/v1/afiliados/me/extrato" fetcher={authenticatedFetch} title="Extrato das minhas vendas" variant="affiliate" />}
     {tab === 'mais' && <AffiliateMore pending={money(data.comissaoPendente)} status={data.statusAprovacao} />}
     {tab === 'pagina' && <AffiliatePageSettings />}
     {tab === 'contrato' && <AffiliateSignedContract />}

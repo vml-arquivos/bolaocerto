@@ -11,7 +11,7 @@ import { ReportQueryDto } from './reports.dto';
 import { inviteCommissionTotals } from '../affiliate-rules/invite-commission';
 
 /** Conteúdo do PDF: títulos, indicadores e tabelas (colunas escolhidas para caber na página). */
-export interface PdfSpec { title: string; subtitle?: string; kpis?: PdfKpi[]; sections: PdfSection[] }
+export interface PdfSpec { title: string; subtitle?: string; kpis?: PdfKpi[]; sections: PdfSection[]; footerNote?: string }
 const NAMES: Record<string, string> = { pix: 'Pix', boleto: 'Boleto', cartao: 'Cartão', pix_automatico: 'Pix Automático', manual: 'Manual' };
 const pick = (columns: Column[], keys: string[], sums: string[] = []): Column[] => keys.map((key) => { const column = columns.find((item) => item.key === key); if (!column) throw new Error(`coluna ${key} inexistente`); return sums.includes(key) ? { ...column, sum: true } : column; });
 
@@ -45,6 +45,28 @@ const SALES_COLUMNS: Column[] = [
   { key: 'comissao', header: 'Comissão', type: 'money' },
   { key: 'statusComissao', header: 'Status da comissão' },
   { key: 'observacao', header: 'Observação', width: 30 },
+];
+
+const MODALIDADE: Record<string, string> = { megasena: 'Mega-Sena', lotofacil: 'Lotofácil', quina: 'Quina', lotomania: 'Lotomania', duplasena: 'Dupla Sena', timemania: 'Timemania', diadesorte: 'Dia de Sorte', supersete: 'Super Sete', maismilionaria: '+Milionária' };
+const PAYMENT_LABEL: Record<string, string> = { confirmado: 'Paga', pendente: 'Aguardando pagamento', falhou: 'Não paga', estornado: 'Devolvida', sem: 'Sem cobrança' };
+const COMMISSION_LABEL: Record<string, string> = { pendente: 'A pagar', paga: 'Paga', cancelada: 'Cancelada' };
+const NOTE_LABEL: Record<string, string> = { aguardando: 'Aguardando', aguardando_certificado: 'Aguardando', erro: 'Com erro', cancelada: 'Cancelada' };
+/** Colunas dos extratos (afiliado e cliente): curtas e diretas, prontas para imprimir. */
+const STATEMENT_COLUMNS: Column[] = [
+  { key: 'criadoEm', header: 'Data', type: 'date' },
+  { key: 'bolao', header: 'Bolão', width: 28 },
+  { key: 'sorteio', header: 'Sorteio', type: 'date' },
+  { key: 'participante', header: 'Cliente', width: 26 },
+  { key: 'quantidade', header: 'Cotas', type: 'int', width: 8 },
+  { key: 'valorTotal', header: 'Valor', type: 'money' },
+  { key: 'situacao', header: 'Situação', width: 20 },
+  { key: 'pagoEm', header: 'Pago em', type: 'date' },
+  { key: 'metodo', header: 'Forma', width: 10 },
+  { key: 'taxaAdmin', header: 'Taxa de administração', type: 'money' },
+  { key: 'comissao', header: 'Comissão', type: 'money' },
+  { key: 'statusComissao', header: 'Situação da comissão', width: 14 },
+  { key: 'nota', header: 'Nota fiscal', width: 14 },
+  { key: 'afiliado', header: 'Vendido por', width: 24 },
 ];
 
 type ShareFull = Prisma.CotaGetPayload<{ include: { bolao: { include: { concurso: true; grupo: true } }; comprador: true; pagamento: true; afiliadoReferencia: { include: { usuario: { select: { nome: true } } } }; comissao: true } }>;
@@ -580,5 +602,119 @@ export class ReportsService {
     };
     const delivered = await this.deliver(admin, 'notas-fiscais', query, 'notas-fiscais-bolao-livre', [{ name: 'Notas fiscais', columns, rows }], pdf);
     return 'json' in delivered ? { colunas: columns, linhas: rows, total: rows.length, pagamentosSemNota: pendingCount } : delivered;
+  }
+
+  /* ------------------------------------------------------------------ */
+  /* Extratos: afiliado (vendas e comissões) e cliente (compras e notas)  */
+  /* ------------------------------------------------------------------ */
+
+  private statementWhere(query: ReportQueryDto): Prisma.CotaWhereInput {
+    const range = this.range(query);
+    const and: Prisma.CotaWhereInput[] = [];
+    if (query.statusPagamento === 'sem_pagamento') and.push({ pagamento: null });
+    else if (query.statusPagamento) and.push({ pagamento: { status: query.statusPagamento as StatusPagamento } });
+    return { ...(range ? { criadoEm: range } : {}), ...(query.status ? { status: query.status as StatusCota } : {}), ...(query.bolaoId ? { bolaoId: query.bolaoId } : {}), ...(and.length ? { AND: and } : {}) };
+  }
+
+  private statementRow(share: ShareFull & { pagamento: (ShareFull['pagamento'] & { notaFiscal?: { status: StatusNotaFiscal; numero: string | null } | null }) | null }, buyerName: string): Row {
+    const payment = share.pagamento;
+    const paid = payment?.status === StatusPagamento.confirmado;
+    const contest = share.bolao.concurso;
+    const note = payment?.notaFiscal ?? null;
+    return {
+      criadoEm: share.criadoEm,
+      bolao: `${MODALIDADE[contest.modalidade] ?? contest.modalidade}${contest.nomeEspecial ? ` · ${contest.nomeEspecial}` : ''}${contest.numeroConcurso > 0 ? ` ${contest.numeroConcurso}` : ''}`,
+      sorteio: contest.dataSorteio,
+      participante: buyerName,
+      quantidade: share.quantidade,
+      valorTotal: payment ? Number(payment.valorBruto) : round2(Number(share.bolao.valorCota) * share.quantidade),
+      situacao: share.status === StatusCota.estornada ? 'Devolvida' : share.status === StatusCota.cancelada ? 'Cancelada' : PAYMENT_LABEL[payment?.status ?? 'sem'] ?? 'Sem cobrança',
+      pagoEm: payment?.confirmadoEm ?? null,
+      metodo: payment ? NAMES[payment.metodo] ?? payment.metodo : null,
+      taxaAdmin: paid ? Number(payment!.valorTaxaAdmin) : null,
+      comissao: share.comissao && share.comissao.status !== StatusComissao.cancelada ? Number(share.comissao.valor) : null,
+      statusComissao: share.comissao ? COMMISSION_LABEL[share.comissao.status] ?? share.comissao.status : null,
+      afiliado: share.afiliadoReferencia?.usuario?.nome ?? (share.afiliadoReferencia ? share.afiliadoReferencia.codigoAfiliado : 'Venda direta'),
+      nota: note ? (note.status === StatusNotaFiscal.emitida ? `Nº ${note.numero ?? '-'}` : NOTE_LABEL[note.status] ?? note.status) : paid && Number(payment!.valorTaxaAdmin) > 0 ? 'A emitir' : null,
+    };
+  }
+
+  /** Extrato de vendas do afiliado. Pelo painel do afiliado, o comprador aparece só com o primeiro nome e a inicial. */
+  async affiliateStatement(affiliateId: string | null, query: ReportQueryDto, user: AuthUser) {
+    const ownPanel = affiliateId === null;
+    const affiliate = await this.prisma.afiliado.findFirst({ where: ownPanel ? { usuarioId: user.id } : { id: affiliateId! }, include: { usuario: { select: { nome: true, email: true, cpf: true } } } });
+    if (!affiliate) throw new NotFoundException(ownPanel ? 'Você ainda não tem cadastro de afiliado.' : 'Afiliado não encontrado.');
+    const shares = await this.prisma.cota.findMany({ where: { ...this.statementWhere(query), afiliadoReferenciaId: affiliate.id }, include: SHARE_INCLUDE, orderBy: { criadoEm: 'desc' }, take: this.limit(query) });
+    const name = (full: string) => { if (!ownPanel) return full; const [first = '', ...rest] = full.trim().split(/\s+/); return `${first}${rest.length ? ` ${rest[rest.length - 1]!.charAt(0).toUpperCase()}.` : ''}`; };
+    const rows = sortReportRows(shares.map((share) => this.statementRow(share as never, name(share.titularNome))), query.ordem ?? 'data');
+    const paid = shares.filter((share) => share.pagamento?.status === StatusPagamento.confirmado && PAID_STATUSES.includes(share.status));
+    const sum = (list: Array<number | null | undefined>) => round2(list.reduce<number>((total, value) => total + Number(value ?? 0), 0));
+    const commissions = shares.filter((share) => share.comissao && share.comissao.status !== StatusComissao.cancelada);
+    const resumo = {
+      vendas: paid.length,
+      cotas: paid.reduce((total, share) => total + share.quantidade, 0),
+      valorVendido: sum(paid.map((share) => Number(share.pagamento!.valorBruto))),
+      clientes: new Set(paid.map((share) => share.compradorId)).size,
+      comissaoTotal: sum(commissions.map((share) => Number(share.comissao!.valor))),
+      comissaoAPagar: sum(commissions.filter((share) => share.comissao!.status === StatusComissao.pendente).map((share) => Number(share.comissao!.valor))),
+      comissaoPaga: sum(commissions.filter((share) => share.comissao!.status === StatusComissao.paga).map((share) => Number(share.comissao!.valor))),
+      aguardando: shares.filter((share) => share.pagamento?.status === StatusPagamento.pendente).length,
+    };
+    const columns = STATEMENT_COLUMNS.filter((column) => !['nota', 'metodo', 'afiliado'].includes(column.key));
+    const who = `${affiliate.usuario.nome} (${affiliate.codigoAfiliado})`;
+    const pdf: PdfSpec = {
+      title: 'Extrato de vendas do afiliado',
+      subtitle: `${who} · comissão de ${Number(affiliate.comissaoPadraoPct).toLocaleString('pt-BR')}% sobre a taxa de administração`,
+      kpis: [
+        { label: 'Vendas pagas', value: String(resumo.vendas), hint: `${resumo.cotas} cota(s) · ${resumo.clientes} cliente(s)` },
+        { label: 'Valor vendido', value: brl(resumo.valorVendido) },
+        { label: 'Comissão total', value: brl(resumo.comissaoTotal) },
+        { label: 'A receber', value: brl(resumo.comissaoAPagar) },
+        { label: 'Já recebido', value: brl(resumo.comissaoPaga) },
+      ],
+      sections: [{ title: 'Vendas', columns: pick(columns, ['criadoEm', 'bolao', 'participante', 'quantidade', 'valorTotal', 'situacao', 'pagoEm', 'comissao', 'statusComissao'], ['quantidade', 'valorTotal', 'comissao']), rows, emptyText: 'Nenhuma venda no período.' }],
+      ...(ownPanel ? { footerNote: 'Documento gerado pela plataforma Bolão Livre para o afiliado. Os compradores aparecem só com o primeiro nome.' } : {}),
+    };
+    const base = `extrato-afiliado-${affiliate.codigoAfiliado.toLowerCase()}`;
+    const delivered = await this.deliver(user, ownPanel ? 'extrato-afiliado-proprio' : 'extrato-afiliado', query, base, [{ name: 'Vendas', columns, rows }], pdf);
+    return 'json' in delivered ? { titulo: who, resumo, colunas: columns, linhas: rows, total: rows.length } : delivered;
+  }
+
+  /** Extrato do cliente: tudo o que comprou, com pagamento, nota fiscal e afiliado. */
+  async clientStatement(userId: string, query: ReportQueryDto, admin: AuthUser) {
+    const client = await this.prisma.usuario.findUnique({ where: { id: userId }, select: { id: true, nome: true, cpf: true, email: true, telefone: true } });
+    if (!client) throw new NotFoundException('Cliente não encontrado.');
+    const shares = await this.prisma.cota.findMany({
+      where: { ...this.statementWhere(query), compradorId: client.id },
+      include: { ...SHARE_INCLUDE, pagamento: { include: { notaFiscal: { select: { status: true, numero: true } } } } },
+      orderBy: { criadoEm: 'desc' }, take: this.limit(query),
+    });
+    const rows = sortReportRows(shares.map((share) => this.statementRow(share as never, share.titularNome)), query.ordem ?? 'data');
+    const paid = shares.filter((share) => share.pagamento?.status === StatusPagamento.confirmado && PAID_STATUSES.includes(share.status));
+    const sum = (list: number[]) => round2(list.reduce((total, value) => total + value, 0));
+    const resumo = {
+      compras: paid.length,
+      cotas: paid.reduce((total, share) => total + share.quantidade, 0),
+      valorPago: sum(paid.map((share) => Number(share.pagamento!.valorBruto))),
+      boloes: new Set(paid.map((share) => share.bolaoId)).size,
+      aguardando: shares.filter((share) => share.pagamento?.status === StatusPagamento.pendente).length,
+      notasEmitidas: paid.filter((share) => share.pagamento?.notaFiscal?.status === StatusNotaFiscal.emitida).length,
+    };
+    const columns = STATEMENT_COLUMNS.filter((column) => !['participante', 'comissao', 'statusComissao', 'taxaAdmin'].includes(column.key));
+    const who = `${client.nome} · CPF ${formatCpf(client.cpf)}`;
+    const pdf: PdfSpec = {
+      title: 'Extrato do cliente',
+      subtitle: `${who}${client.email ? ` · ${client.email}` : ''}`,
+      kpis: [
+        { label: 'Compras pagas', value: String(resumo.compras), hint: `${resumo.cotas} cota(s) em ${resumo.boloes} bolão(ões)` },
+        { label: 'Total pago', value: brl(resumo.valorPago) },
+        { label: 'Aguardando pagamento', value: String(resumo.aguardando) },
+        { label: 'Notas emitidas', value: String(resumo.notasEmitidas) },
+      ],
+      sections: [{ title: 'Compras', columns: pick(columns, ['criadoEm', 'bolao', 'sorteio', 'quantidade', 'valorTotal', 'situacao', 'pagoEm', 'nota', 'afiliado'], ['quantidade', 'valorTotal']), rows, emptyText: 'Nenhuma compra no período.' }],
+    };
+    const slug = client.nome.normalize('NFD').replace(/[\u0300-\u036f]/g, '').toLowerCase().replace(/[^a-z0-9]+/g, '-').replace(/^-|-$/g, '').slice(0, 40) || 'cliente';
+    const delivered = await this.deliver(admin, 'extrato-cliente', query, `extrato-cliente-${slug}`, [{ name: 'Compras', columns, rows }], pdf);
+    return 'json' in delivered ? { titulo: who, resumo, colunas: columns, linhas: rows, total: rows.length } : delivered;
   }
 }

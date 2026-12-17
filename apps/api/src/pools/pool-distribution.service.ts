@@ -61,6 +61,8 @@ export class PoolDistributionService {
     const pool = await this.staffPool(poolId);
     if (!STAFF.includes(pool.criador.papel)) throw new BadRequestException('Só bolões criados pela equipe podem ser enviados para afiliados. O bolão de afiliado é vendido pelo próprio afiliado.');
     if (pool.status !== StatusBolao.aberto) throw new ConflictException('Só dá para enviar um bolão que está aberto para venda. Publique o bolão primeiro.');
+    if (pool.teste) throw new ConflictException('Bolão de teste não vai para afiliados. Tire a marca de teste antes.');
+    if (pool.arquivadoEm) throw new ConflictException('Este bolão está arquivado.');
     let target: { id: string; usuarioId: string; usuario: { nome: string } } | null = null;
     if (input.afiliadoId) {
       target = await this.prisma.afiliado.findFirst({ where: { id: input.afiliadoId, statusAprovacao: 'aprovado' }, select: { id: true, usuarioId: true, usuario: { select: { nome: true } } } });
@@ -146,10 +148,10 @@ export class PoolDistributionService {
    */
   async accept(codigo: string, user: AuthUser, consent: { aceiteTermo?: boolean; ip?: string; userAgent?: string } = {}) {
     const affiliate = await this.affiliateOf(user);
-    const link = await this.prisma.distribuicaoBolao.findUnique({ where: { codigo: codigo.trim().slice(0, 40) }, include: { bolao: { select: { id: true, status: true } } } });
+    const link = await this.prisma.distribuicaoBolao.findUnique({ where: { codigo: codigo.trim().slice(0, 40) }, include: { bolao: { select: { id: true, status: true, teste: true, arquivadoEm: true } } } });
     if (!link || link.revogadoEm) throw new NotFoundException('Este link não vale mais. Peça um novo para a equipe do BL.');
     if (link.afiliadoAlvoId && link.afiliadoAlvoId !== affiliate.id) throw new ForbiddenException('Este link foi enviado para outro afiliado.');
-    if (link.bolao.status !== StatusBolao.aberto) throw new ConflictException('Este bolão não está mais aberto para venda.');
+    if (link.bolao.status !== StatusBolao.aberto || link.bolao.teste || link.bolao.arquivadoEm) throw new ConflictException('Este bolão não está mais aberto para venda.');
     const existing = await this.prisma.bolaoAfiliado.findUnique({ where: { bolaoId_afiliadoId: { bolaoId: link.bolaoId, afiliadoId: affiliate.id } } });
     if (existing && !existing.removidoEm) return { ok: true as const, jaTinha: true, bolaoId: link.bolaoId, linkVenda: `/r/${affiliate.codigoAfiliado}?bolao=${link.bolaoId}` };
     if (consent.aceiteTermo !== true) throw new BadRequestException('Para colocar o bolão no seu painel, leia e aceite o termo de venda.');
@@ -169,7 +171,7 @@ export class PoolDistributionService {
     const affiliate = await this.affiliateOf(user);
     const rows = await this.prisma.bolaoAfiliado.findMany({
       // Só o que ainda está à venda: bolão de concurso que já passou do horário limite (ou já sorteado) sai do painel na hora.
-      where: { afiliadoId: affiliate.id, removidoEm: null, bolao: { status: StatusBolao.aberto, concurso: onSaleContestWhere() } },
+      where: { afiliadoId: affiliate.id, removidoEm: null, bolao: { teste: false, arquivadoEm: null, status: StatusBolao.aberto, concurso: onSaleContestWhere() } },
       orderBy: { aceitoEm: 'desc' }, take: 100,
       include: { remetente: { select: { nome: true } }, bolao: { include: { concurso: { select: { modalidade: true, numeroConcurso: true, nomeEspecial: true, cutoffAt: true } }, grupo: { select: { nome: true } } } } },
     });
@@ -179,7 +181,7 @@ export class PoolDistributionService {
     const mineAll = await this.prisma.bolaoAfiliado.findMany({ where: { afiliadoId: affiliate.id }, select: { bolaoId: true, removidoEm: true } });
     const state = new Map(mineAll.map((row) => [row.bolaoId, row.removidoEm]));
     const waiting = await this.prisma.distribuicaoBolao.findMany({
-      where: { afiliadoAlvoId: affiliate.id, revogadoEm: null, bolao: { status: StatusBolao.aberto, concurso: onSaleContestWhere() } },
+      where: { afiliadoAlvoId: affiliate.id, revogadoEm: null, bolao: { teste: false, arquivadoEm: null, status: StatusBolao.aberto, concurso: onSaleContestWhere() } },
       orderBy: { criadoEm: 'desc' }, take: 50,
       include: { criador: { select: { nome: true } }, bolao: { include: { concurso: { select: { modalidade: true, numeroConcurso: true, nomeEspecial: true, cutoffAt: true } } } } },
     });

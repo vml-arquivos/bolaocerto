@@ -145,47 +145,64 @@ export async function recuperarVendas(prisma: PrismaClient, fontes: FontesRecupe
 }
 
 /** Liga cada venda recuperada ao afiliado que a fez, com a comissão (só se ainda não tiver afiliado nem comissão). */
+type PagamentoComCota = Prisma.PagamentoGetPayload<{ include: { cota: { include: { comissao: true; bolao: true } } } }>;
+
+/**
+ * Liga uma venda paga ao afiliado que a fez, com a comissão calculada como numa venda normal.
+ * Só mexe em venda paga, sem afiliado, sem comissão e que a equipe não transferiu à mão pelo painel.
+ */
+export async function ligarVendaAoAfiliado(prisma: PrismaClient, pagamento: PagamentoComCota, afiliadoEmail: string, chave: string, observacao: string): Promise<{ resultado: 'ligada' | 'aguardando' | 'pulada'; afiliado?: string; comissao?: number }> {
+  const cota = pagamento.cota;
+  if (!cota || cota.afiliadoReferenciaId || cota.comissao) return { resultado: 'pulada' };
+  if (pagamento.status !== StatusPagamento.confirmado || !([StatusCota.paga, StatusCota.registrada, StatusCota.apurada, StatusCota.premiada] as StatusCota[]).includes(cota.status)) return { resultado: 'pulada' };
+  // Se a equipe já mexeu na venda pelo painel ("Transferir venda"), a escolha dela vale.
+  if (await prisma.auditoriaEvento.findFirst({ where: { entidade: 'cota', entidadeId: cota.id, evento: 'cota.venda_transferida' }, select: { id: true } })) return { resultado: 'pulada' };
+  const afiliado = await prisma.afiliado.findFirst({ where: { statusAprovacao: 'aprovado', usuario: { email: afiliadoEmail.toLowerCase() } }, select: { id: true, comissaoPadraoPct: true, usuario: { select: { nome: true } } } });
+  if (!afiliado) return { resultado: 'aguardando' };
+  const pct = Number(afiliado.comissaoPadraoPct);
+  const valores = amountsForPool(cota.bolao, cota.quantidade, pct);
+  const base = Number(pagamento.valorTaxaAdmin);
+  const comissao = Math.round(base * pct) / 100; // mesma conta da venda normal: taxa de administração × percentual
+  let ligou = false;
+  await prisma.$transaction(async (tx) => {
+    const livre = await tx.cota.updateMany({ where: { id: cota.id, afiliadoReferenciaId: null }, data: { afiliadoReferenciaId: afiliado.id } });
+    if (!livre.count) return;
+    ligou = true;
+    await tx.pagamento.update({ where: { id: pagamento.id }, data: { valorComissaoAfiliado: new Prisma.Decimal(comissao) } });
+    if (comissao > 0) {
+      await tx.comissao.create({ data: { afiliadoId: afiliado.id, cotaId: cota.id, valor: new Prisma.Decimal(comissao), baseCalculo: pagamento.valorTaxaAdmin, percentual: new Prisma.Decimal(pct), status: StatusComissao.pendente, observacao, criadoEm: pagamento.confirmadoEm ?? new Date() } });
+    }
+    await createInviteCommission(tx, { cotaId: cota.id, afiliadoId: afiliado.id, base });
+    // O bolão aparece na lista de bolões do afiliado (se o envio se perdeu, volta aqui).
+    const enviado = await tx.bolaoAfiliado.findUnique({ where: { bolaoId_afiliadoId: { bolaoId: cota.bolaoId, afiliadoId: afiliado.id } }, select: { id: true } });
+    if (!enviado) await tx.bolaoAfiliado.create({ data: { bolaoId: cota.bolaoId, afiliadoId: afiliado.id, enviadoPor: cota.bolao.criadoPor, aceitoEm: pagamento.confirmadoEm ?? new Date() } });
+    await tx.auditoriaEvento.create({ data: { entidade: 'cota', entidadeId: cota.id, evento: 'cota.afiliado_recuperado', payloadDepois: { chave, afiliadoId: afiliado.id, comissao, percentual: pct, conferencia: valores.affiliateCommission } } });
+  });
+  return ligou ? { resultado: 'ligada', afiliado: afiliado.usuario.nome, comissao } : { resultado: 'pulada' };
+}
+
+/** Quem comprou pelo afiliado vira cliente dele e entra no grupo dele (mesma regra das compras normais). */
+export async function ligarClientesAosAfiliados(prisma: PrismaClient, log: (msg: string) => void) {
+  const l = await linkAffiliateClients(prisma as unknown as PrismaService).catch(() => null);
+  if (l && (l.clientes || l.membros)) log(`Clientes ligados aos afiliados: ${l.clientes} · entradas em grupos: ${l.membros}`);
+}
+
+/** Liga cada venda recuperada ao afiliado que a fez, com a comissão (só se ainda não tiver afiliado nem comissão). */
 export async function atribuirAfiliados(prisma: PrismaClient, log: (msg: string) => void, vendas: VendaPerdida[] = VENDAS_DEZEMBRO_2026) {
   const r = { atribuidas: 0, aguardando: 0, erros: 0 };
   for (const v of vendas) {
     if (!v.afiliadoEmail) continue;
     try {
       const pagamento = await prisma.pagamento.findUnique({ where: { id: v.pagamentoId }, include: { cota: { include: { comissao: true, bolao: true } } } });
-      const cota = pagamento?.cota;
-      if (!pagamento || !cota || cota.origemVenda !== 'recuperada' || cota.afiliadoReferenciaId || cota.comissao) continue;
-      if (pagamento.status !== StatusPagamento.confirmado || cota.status !== StatusCota.paga) continue;
-      // Se a equipe já mexeu na venda pelo painel ("Transferir venda"), a escolha dela vale.
-      if (await prisma.auditoriaEvento.findFirst({ where: { entidade: 'cota', entidadeId: cota.id, evento: 'cota.venda_transferida' }, select: { id: true } })) continue;
-      const afiliado = await prisma.afiliado.findFirst({ where: { statusAprovacao: 'aprovado', usuario: { email: v.afiliadoEmail.toLowerCase() } }, select: { id: true, comissaoPadraoPct: true, usuario: { select: { nome: true } } } });
-      if (!afiliado) { r.aguardando++; continue; }
-      const pct = Number(afiliado.comissaoPadraoPct);
-      const valores = amountsForPool(cota.bolao, cota.quantidade, pct);
-      const base = Number(pagamento.valorTaxaAdmin);
-      const comissao = Math.round(base * pct) / 100; // mesma conta da venda normal: taxa de administração × percentual
-      await prisma.$transaction(async (tx) => {
-        const livre = await tx.cota.updateMany({ where: { id: cota.id, afiliadoReferenciaId: null }, data: { afiliadoReferenciaId: afiliado.id } });
-        if (!livre.count) return;
-        await tx.pagamento.update({ where: { id: pagamento.id }, data: { valorComissaoAfiliado: new Prisma.Decimal(comissao) } });
-        if (comissao > 0) {
-          await tx.comissao.create({ data: { afiliadoId: afiliado.id, cotaId: cota.id, valor: new Prisma.Decimal(comissao), baseCalculo: pagamento.valorTaxaAdmin, percentual: new Prisma.Decimal(pct), status: StatusComissao.pendente, observacao: 'Venda recuperada após a troca de servidor', criadoEm: pagamento.confirmadoEm ?? new Date() } });
-        }
-        await createInviteCommission(tx, { cotaId: cota.id, afiliadoId: afiliado.id, base });
-        // O bolão aparece na lista de bolões do afiliado (se o envio se perdeu na troca de servidor, volta aqui).
-        const enviado = await tx.bolaoAfiliado.findUnique({ where: { bolaoId_afiliadoId: { bolaoId: cota.bolaoId, afiliadoId: afiliado.id } }, select: { id: true, removidoEm: true } });
-        if (!enviado) await tx.bolaoAfiliado.create({ data: { bolaoId: cota.bolaoId, afiliadoId: afiliado.id, enviadoPor: cota.bolao.criadoPor, aceitoEm: pagamento.confirmadoEm ?? new Date() } });
-        await tx.auditoriaEvento.create({ data: { entidade: 'cota', entidadeId: cota.id, evento: 'cota.afiliado_recuperado', payloadDepois: { chave: v.chave, afiliadoId: afiliado.id, comissao, percentual: pct, conferencia: valores.affiliateCommission } } });
-      });
-      r.atribuidas++;
-      log(`Venda de ${v.nome} ligada ao afiliado ${afiliado.usuario.nome} (comissão R$ ${comissao.toFixed(2)})`);
+      if (!pagamento || pagamento.cota?.origemVenda !== 'recuperada') continue;
+      const feito = await ligarVendaAoAfiliado(prisma, pagamento, v.afiliadoEmail, v.chave, 'Venda recuperada após a troca de servidor');
+      if (feito.resultado === 'aguardando') r.aguardando++;
+      if (feito.resultado === 'ligada') { r.atribuidas++; log(`Venda de ${v.nome} ligada ao afiliado ${feito.afiliado} (comissão R$ ${feito.comissao!.toFixed(2)})`); }
     } catch (e) {
       r.erros++;
       log(`Afiliado da venda ${v.chave} não ligado: ${e instanceof Error ? e.message : e}`);
     }
   }
-  // Quem comprou pelo afiliado vira cliente dele e entra no grupo dele (mesma regra das compras normais).
-  if (r.atribuidas) {
-    const l = await linkAffiliateClients(prisma as unknown as PrismaService).catch(() => null);
-    if (l && (l.clientes || l.membros)) log(`Clientes ligados aos afiliados: ${l.clientes} · entradas em grupos: ${l.membros}`);
-  }
+  if (r.atribuidas) await ligarClientesAosAfiliados(prisma, log);
   return r;
 }

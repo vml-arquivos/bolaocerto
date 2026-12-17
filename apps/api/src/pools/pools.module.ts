@@ -7,11 +7,12 @@ import { PoolsController } from './pools.controller';
 import { PoolDistributionService } from './pool-distribution.service';
 import { PoolTransferService } from './pool-transfer.service';
 import { PoolsService } from './pools.service';
+import { PoolControlsService } from './pool-controls.service';
 
 @Module({
   imports: [StatisticsModule, AttachmentsModule],
   controllers: [PoolsController, PricingAdminController],
-  providers: [PoolsService, PoolTransferService, PoolDistributionService, PricingService],
-  exports: [PoolsService, PoolTransferService, PoolDistributionService],
+  providers: [PoolsService, PoolTransferService, PoolDistributionService, PricingService, PoolControlsService],
+  exports: [PoolsService, PoolTransferService, PoolDistributionService, PoolControlsService],
 })
 export class PoolsModule {}

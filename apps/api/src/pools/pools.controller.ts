@@ -10,6 +10,7 @@ import { CreatePoolDto, DefinePoolNumbersDto, GenerateGamesDto, UpdatePoolDto } 
 import { PoolDistributionService } from './pool-distribution.service';
 import { PoolTransferService } from './pool-transfer.service';
 import { PoolsService } from './pools.service';
+import { PoolControlsService } from './pool-controls.service';
 
 class MoveContestDto {
   @IsUUID()
@@ -22,6 +23,13 @@ class RejectPoolDto {
 }
 
 class OfferToBlDto { @IsUUID() grupoId!: string; }
+
+/** Controle do bolão no painel: teste, vitrine e arquivo. */
+class PoolControlDto {
+  @IsOptional() @IsBoolean() teste?: boolean;
+  @IsOptional() @IsBoolean() vitrine?: boolean;
+  @IsOptional() @IsBoolean() arquivado?: boolean;
+}
 
 class CreateDistributionDto { @IsOptional() @IsUUID() afiliadoId?: string; }
 class AcceptDistributionDto { @IsString() @Length(6, 40) codigo!: string; @IsOptional() @IsBoolean() aceiteTermo?: boolean; }
@@ -38,7 +46,7 @@ class TransferSharesDto {
 
 @Controller()
 export class PoolsController {
-  constructor(private readonly pools: PoolsService, private readonly pricing: PricingService, private readonly transfers: PoolTransferService, private readonly distribution: PoolDistributionService) {}
+  constructor(private readonly pools: PoolsService, private readonly pricing: PricingService, private readonly transfers: PoolTransferService, private readonly distribution: PoolDistributionService, private readonly controls: PoolControlsService) {}
 
   @Get('loterias/precos')
   prices() { return this.pricing.catalog(); }
@@ -307,5 +315,26 @@ export class PoolsController {
   @Roles('admin')
   cancel(@Param('id') id: string, @CurrentUser() user: AuthUser) {
     return this.pools.cancel(id, user);
+  }
+
+  @Patch('admin/boloes/:id/controle')
+  @UseGuards(JwtAuthGuard, RolesGuard)
+  @Roles('admin')
+  control(@Param('id', ParseUUIDPipe) id: string, @Body() dto: PoolControlDto, @CurrentUser() user: AuthUser) {
+    return this.controls.update(id, dto, user);
+  }
+
+  @Get('admin/boloes/:id/conferencia')
+  @UseGuards(JwtAuthGuard, RolesGuard)
+  @Roles('admin')
+  check(@Param('id', ParseUUIDPipe) id: string, @CurrentUser() user: AuthUser) {
+    return this.controls.check(id, user);
+  }
+
+  @Post('admin/boloes/:id/conferencia/corrigir-contador')
+  @UseGuards(JwtAuthGuard, RolesGuard)
+  @Roles('admin')
+  fixCounter(@Param('id', ParseUUIDPipe) id: string, @CurrentUser() user: AuthUser) {
+    return this.controls.fixCounter(id, user);
   }
 }

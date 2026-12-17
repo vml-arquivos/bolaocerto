@@ -58,6 +58,8 @@ export class SharesService {
       await tx.$queryRaw`SELECT id FROM boloes WHERE id = ${dto.bolaoId}::uuid FOR UPDATE`;
       const pool = await tx.bolao.findUnique({ where: { id: dto.bolaoId }, include: { jogos: { orderBy: { ordem: 'asc' } }, grupo: { select: { id: true, tipo: true, afiliado: { select: { id: true, usuarioId: true, statusAprovacao: true } } } } } });
       if (!pool) throw new NotFoundException('Bolão não encontrado.');
+      // Bolão de teste: só a equipe consegue comprar (para testar o caminho da compra).
+      if (pool.teste && user.papel !== 'admin') throw new ConflictException('Este bolão não está à venda.');
       if (pool.comprovanteAntesVenda && !await hasSaleProof(tx, pool.id)) throw new ConflictException('Comprovante oficial ainda indisponível para esta venda.');
       const windowMessage = saleWindowMessage(pool);
       if (windowMessage) throw new ConflictException(windowMessage);

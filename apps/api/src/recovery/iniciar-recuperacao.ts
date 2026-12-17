@@ -4,6 +4,8 @@ import type { PrismaClient } from '@prisma/client';
 import { FocusNfseClient, focusFetch } from '../fiscal/nfse.focus';
 import { CoraProvider } from '../payments/payment.provider';
 import { CobrancaCora, atribuirAfiliados, recuperarVendas } from './vendas-dezembro-2026';
+import { atribuirVendasDoAfiliado, garantirRecibos } from './vendas-afiliado-wesley';
+import { reenviarAvisosParados } from './avisos-parados';
 
 interface CoraFatura {
   id?: string; code?: string; total_amount?: number; total_paid?: number; occurrence_date?: string; created_at?: string;
@@ -41,6 +43,7 @@ export function agendarRecuperacaoVendas(prisma: PrismaClient, config: ConfigSer
   const token = config.get<string>('NFSE_FOCUS_TOKEN', '').trim();
   const focus = token ? new FocusNfseClient(focusFetch(token, config.get<string>('NFSE_FOCUS_ENV', 'homologacao') === 'producao' ? 'producao' : 'homologacao', 20_000, config.get<string>('NFSE_FOCUS_BASE_URL', '').trim())) : null;
   let rodando = false;
+  let avisosConferidos = false;
   const rodar = async () => {
     if (rodando) return;
     rodando = true;
@@ -50,6 +53,15 @@ export function agendarRecuperacaoVendas(prisma: PrismaClient, config: ConfigSer
       // Afiliado: liga as vendas ao afiliado assim que ele estiver aprovado (confere de novo a cada 30 minutos).
       const a = await atribuirAfiliados(prisma, (m) => logger.log(m));
       if (a.atribuidas || a.erros) logger.log(`Afiliados das vendas recuperadas: ${a.atribuidas} ligadas, ${a.aguardando} aguardando aprovação do afiliado, ${a.erros} com erro.`);
+      // Vendas do Wesley que já estavam no sistema sem o afiliado (conferidas com os comprovantes de Pix).
+      const w = await atribuirVendasDoAfiliado(prisma, (m) => logger.log(m));
+      if (w.ligadas || w.conferir || w.erros) logger.log(`Vendas do afiliado conferidas: ${w.ligadas} ligadas, ${w.jaLigadas} já estavam certas, ${w.conferir} para conferir, ${w.erros} com erro.`);
+      // Recibos e avisos: o que ficou parado volta para a fila; quem nunca recebeu o recibo recebe agora (uma vez só).
+      if (!avisosConferidos) {
+        avisosConferidos = true;
+        await reenviarAvisosParados(prisma, (m) => logger.log(m));
+        await garantirRecibos(prisma, (m) => logger.log(m));
+      }
     } catch (e) {
       logger.warn(`Recuperação de vendas não rodou: ${e instanceof Error ? e.message : e}`);
     } finally {

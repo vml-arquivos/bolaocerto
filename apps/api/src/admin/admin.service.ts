@@ -57,12 +57,13 @@ export class AdminService {
     return { page, pageSize, skip: (page - 1) * pageSize, take: pageSize };
   }
 
+  /** Período de/até. Data sem hora (AAAA-MM-DD) vale o dia inteiro no horário de Brasília. */
   private dateRange(query?: { de?: string; ate?: string }) {
-    const from = query?.de ? new Date(query.de) : undefined;
-    const to = query?.ate ? new Date(query.ate) : undefined;
+    const day = /^\d{4}-\d{2}-\d{2}$/;
+    const from = query?.de ? new Date(day.test(query.de) ? `${query.de}T00:00:00.000-03:00` : query.de) : undefined;
+    const to = query?.ate ? new Date(day.test(query.ate) ? `${query.ate}T23:59:59.999-03:00` : query.ate) : undefined;
     if (from && Number.isNaN(from.getTime())) return {};
     if (to && Number.isNaN(to.getTime())) return {};
-    if (to) to.setHours(23, 59, 59, 999);
     return { ...(from ? { gte: from } : {}), ...(to ? { lte: to } : {}) };
   }
 
@@ -296,8 +297,13 @@ export class AdminService {
       : query.status === 'aberto' ? { status: StatusBolao.aberto, concurso: onSale }
       : query.status === 'parados' ? { status: { in: [StatusBolao.rascunho, StatusBolao.aberto, StatusBolao.fechado] }, concurso: { OR: [{ cutoffAt: { lte: now } }, { resultado: { isNot: null } }] } }
       : query.status === 'encerrados' ? { status: { in: [StatusBolao.fechado, StatusBolao.registrado, StatusBolao.apurado, StatusBolao.cancelado] } }
+      : query.status === 'teste' ? { teste: true }
+      : query.status === 'arquivados' ? {}
       : query.status && (Object.values(StatusBolao) as string[]).includes(query.status) ? { status: query.status as StatusBolao } : {};
+    // Arquivados ficam só na aba deles (e aparecem na busca pelo código do bolão); "teste" mostra só os bolões de teste.
+    const archiveWhere: Prisma.BolaoWhereInput = query.status === 'arquivados' ? { arquivadoEm: { not: null } } : isUuidSearch ? {} : { arquivadoEm: null };
     const baseWhere: Prisma.BolaoWhereInput = {
+      ...archiveWhere,
       ...(query.busca ? (isUuidSearch ? { id: query.busca } : { OR: [{ grupo: { nome: { contains: query.busca.trim(), mode: 'insensitive' } } }, { concurso: { nomeEspecial: { contains: query.busca.trim(), mode: 'insensitive' } } }, ...(/^\d{1,9}$/.test(query.busca.trim()) ? [{ concurso: { numeroConcurso: Number(query.busca.trim()) } }] : [])] }) : {}),
       ...(query.modalidade || query.mes ? { concurso: { ...(query.modalidade ? { modalidade: query.modalidade } : {}), ...(query.mes ? this.monthRange(query.mes) : {}) } } : {}),
     };
@@ -309,7 +315,9 @@ export class AdminService {
       this.prisma.bolao.count({ where: { AND: [{ status: { in: [StatusBolao.rascunho, StatusBolao.aberto] }, concurso: onSale }, baseWhere] } }),
       this.prisma.bolao.count({ where: { AND: [{ status: StatusBolao.aberto, concurso: onSale }, baseWhere] } }),
       this.prisma.bolao.count({ where: { AND: [{ status: { in: [StatusBolao.rascunho, StatusBolao.aberto, StatusBolao.fechado] }, concurso: { OR: [{ cutoffAt: { lte: now } }, { resultado: { isNot: null } }] } }, baseWhere] } }),
-    ]).then(([andamento, aberto, parados]) => ({ andamento, aberto, parados })).catch(() => null);
+      this.prisma.bolao.count({ where: { AND: [{ teste: true }, baseWhere] } }),
+      this.prisma.bolao.count({ where: { AND: [{ arquivadoEm: { not: null } }, { ...baseWhere, arquivadoEm: undefined }] } }),
+    ]).then(([andamento, aberto, parados, teste, arquivados]) => ({ andamento, aberto, parados, teste, arquivados })).catch(() => null);
     const [items, total] = await Promise.all([
       this.prisma.bolao.findMany({ where, include: { concurso: { include: { resultado: { select: { numerosSorteados: true, numerosSegundoSorteio: true, apuradoEm: true } } } }, grupo: true, criador: { select: { id: true, nome: true, email: true } }, ofertaBlGrupo: { select: { id: true, nome: true } }, lotericaParceira: { select: { id: true, razaoSocial: true } }, jogos: { orderBy: { ordem: 'asc' } }, cotas: { select: { status: true, quantidade: true, valorPago: true, expiraReservaEm: true } }, _count: { select: { anexos: { where: { removidoEm: null, tipo: { in: ['comprovante_aposta', 'jogos_registrados'] } } } } } }, orderBy: query.ordem === 'nome' ? [{ concurso: { modalidade: 'asc' } }, { concurso: { numeroConcurso: 'asc' } }, { criadoEm: 'desc' }] : { criadoEm: 'desc' }, skip, take }),
       this.prisma.bolao.count({ where }),
@@ -381,16 +389,32 @@ export class AdminService {
 
   async listShares(query: AdminListQueryDto = {}) {
     const { page, pageSize, skip, take } = this.pagination(query);
+    const term = query.busca?.trim();
+    const digits = term?.replace(/\D/g, '') ?? '';
+    const period = this.dateRange({ de: query.de, ate: query.ate });
     const where: Prisma.CotaWhereInput = {
       ...(query.status ? { status: query.status as StatusCota } : {}),
-      ...(query.busca ? { OR: [{ titularNome: { contains: query.busca, mode: 'insensitive' } }, { titularCpf: { contains: query.busca } }] } : {}),
+      // Busca por quem comprou (nome, e-mail ou CPF) ou pelo afiliado que vendeu.
+      ...(term ? { OR: [
+        { titularNome: { contains: term, mode: 'insensitive' } },
+        ...(digits.length >= 3 ? [{ titularCpf: { contains: digits } }] : []),
+        { comprador: { nome: { contains: term, mode: 'insensitive' } } },
+        { comprador: { email: { contains: term, mode: 'insensitive' } } },
+        { afiliadoReferencia: { usuario: { nome: { contains: term, mode: 'insensitive' } } } },
+        { afiliadoReferencia: { codigoAfiliado: { contains: term, mode: 'insensitive' } } },
+      ] } : {}),
       ...(query.modalidade ? { bolao: { concurso: { modalidade: query.modalidade } } } : {}),
+      ...(Object.keys(period).length ? { criadoEm: period } : {}),
     };
+    const paidWhere: Prisma.CotaWhereInput = { AND: [where, { status: { in: [StatusCota.paga, StatusCota.registrada, StatusCota.apurada, StatusCota.premiada] } }] };
+    const summary = this.prisma.cota.aggregate({ where: paidWhere, _count: { _all: true }, _sum: { quantidade: true, valorPago: true } })
+      .then((row) => ({ vendas: row._count._all, cotas: row._sum.quantidade ?? 0, valor: (row._sum.valorPago ?? new Prisma.Decimal(0)).toFixed(2) })).catch(() => null);
     const [items, total] = await Promise.all([
       this.prisma.cota.findMany({ where, include: { comprador: { select: { id: true, nome: true, email: true } }, bolao: { include: { concurso: true, grupo: { select: { nome: true } } } }, afiliadoReferencia: { select: { id: true, codigoAfiliado: true, usuario: { select: { nome: true } } } }, pagamento: true, comissao: { select: { status: true, valor: true, loteRepasseId: true } } }, orderBy: { criadoEm: 'desc' }, skip, take }),
       this.prisma.cota.count({ where }),
     ]);
-    return { items: items.map((share) => ({ ...share, titularCpf: `${share.titularCpf.slice(0, 3)}.***.***-${share.titularCpf.slice(-2)}`, valorPago: share.valorPago?.toFixed(2) ?? null, pagamento: share.pagamento ? { ...share.pagamento, valorBruto: share.pagamento.valorBruto.toFixed(2), valorTaxaAdmin: share.pagamento.valorTaxaAdmin.toFixed(2), valorComissaoAfiliado: share.pagamento.valorComissaoAfiliado.toFixed(2), valorCustoBilhete: share.pagamento.valorCustoBilhete.toFixed(2) } : null, comissao: share.comissao ? { status: share.comissao.status, valor: share.comissao.valor.toFixed(2), emLote: Boolean(share.comissao.loteRepasseId) } : null })), pagination: { page, pageSize, total, pages: Math.ceil(total / pageSize) } };
+    const resumo = await summary;
+    return { resumo, items: items.map((share) => ({ ...share, titularCpf: `${share.titularCpf.slice(0, 3)}.***.***-${share.titularCpf.slice(-2)}`, valorPago: share.valorPago?.toFixed(2) ?? null, pagamento: share.pagamento ? { ...share.pagamento, valorBruto: share.pagamento.valorBruto.toFixed(2), valorTaxaAdmin: share.pagamento.valorTaxaAdmin.toFixed(2), valorComissaoAfiliado: share.pagamento.valorComissaoAfiliado.toFixed(2), valorCustoBilhete: share.pagamento.valorCustoBilhete.toFixed(2) } : null, comissao: share.comissao ? { status: share.comissao.status, valor: share.comissao.valor.toFixed(2), emLote: Boolean(share.comissao.loteRepasseId) } : null })), pagination: { page, pageSize, total, pages: Math.ceil(total / pageSize) } };
   }
 
   async listPayments(query: AdminListQueryDto = {}) {
@@ -408,12 +432,17 @@ export class AdminService {
       { pspTransactionId: { contains: term } },
     ] } : {};
     const where: Prisma.PagamentoWhereInput = { ...(query.status ? { status: query.status as StatusPagamento } : {}), ...(Object.keys(this.dateRange({ de: query.de, ate: query.ate })).length ? { criadoEm: this.dateRange({ de: query.de, ate: query.ate }) } : {}), ...search };
+    // Totais do período e da busca, por situação (não dependem da página nem do filtro de status).
+    const summaryWhere: Prisma.PagamentoWhereInput = { ...where, status: undefined };
+    const summary = this.prisma.pagamento.groupBy({ by: ['status'], where: summaryWhere, _count: { _all: true }, _sum: { valorBruto: true, valorTaxaAdmin: true, valorComissaoAfiliado: true } })
+      .then((rows) => Object.fromEntries(rows.map((row) => [row.status, { quantidade: row._count._all, valor: (row._sum.valorBruto ?? new Prisma.Decimal(0)).toFixed(2), taxa: (row._sum.valorTaxaAdmin ?? new Prisma.Decimal(0)).toFixed(2), comissao: (row._sum.valorComissaoAfiliado ?? new Prisma.Decimal(0)).toFixed(2) }]))).catch(() => null);
     const orderBy: Prisma.PagamentoOrderByWithRelationInput[] = query.ordem === 'nome' ? [{ cota: { comprador: { nome: 'asc' } } }, { criadoEm: 'desc' }] : [{ criadoEm: 'desc' }];
     const [items, total] = await Promise.all([
       this.prisma.pagamento.findMany({ where, include: { cota: { include: { bolao: { include: { concurso: true, grupo: { select: { nome: true } } } }, comprador: { select: { nome: true, email: true } }, afiliadoReferencia: { select: { codigoAfiliado: true, usuario: { select: { nome: true } } } } } } }, orderBy, skip, take }),
       this.prisma.pagamento.count({ where }),
     ]);
-    return { items: items.map((payment) => ({ ...payment, valorBruto: payment.valorBruto.toFixed(2), valorTaxaAdmin: payment.valorTaxaAdmin.toFixed(2), valorComissaoAfiliado: payment.valorComissaoAfiliado.toFixed(2), valorCustoBilhete: payment.valorCustoBilhete.toFixed(2) })), pagination: { page, pageSize, total, pages: Math.ceil(total / pageSize) } };
+    const resumo = await summary;
+    return { resumo, items: items.map((payment) => ({ ...payment, valorBruto: payment.valorBruto.toFixed(2), valorTaxaAdmin: payment.valorTaxaAdmin.toFixed(2), valorComissaoAfiliado: payment.valorComissaoAfiliado.toFixed(2), valorCustoBilhete: payment.valorCustoBilhete.toFixed(2) })), pagination: { page, pageSize, total, pages: Math.ceil(total / pageSize) } };
   }
 
   /** Quantos cotistas cada afiliado tem: indicados pelo link, quem comprou cota por ele e membros dos grupos dele (sem repetir). */

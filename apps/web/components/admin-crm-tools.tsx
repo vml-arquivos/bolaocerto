@@ -6,6 +6,8 @@ import { AttachmentsPanel } from './admin-attachments';
 import { useSearchParams } from 'next/navigation';
 import { PersonCard, PersonList } from './admin-views/person-card';
 import { AdminDrawer } from './admin-drawer';
+import { StatementPanel } from './statement-panel';
+import { authFetch } from './admin-ui';
 import { FichaEmpty, FichaGrid, FichaHead, FichaSection, FichaStats, InfoList, KYC_TEXT, phoneText } from './admin-views/ficha';
 
 /* -------------------------------------------------------------------------- */
@@ -257,6 +259,7 @@ export function ClientFicha({ id, onClose, onChanged, notify, onEdit }: { id: st
           </FichaSection>
         </div>
       </FichaGrid>
+      <StatementPanel endpoint={`/api/v1/admin/relatorios/extrato-cliente/${id}`} fetcher={authFetch} title="Extrato do cliente" />
     </div>
   </AdminDrawer>;
 }

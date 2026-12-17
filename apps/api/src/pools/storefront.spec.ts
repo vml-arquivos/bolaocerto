@@ -9,7 +9,7 @@ describe('Separate sales storefront and public history', () => {
   it('requires an open contest, future cutoff and no result in the database query', async () => {
     const { service, findMany } = setup([base()]);
     await service.listAvailable();
-    expect(findMany).toHaveBeenCalledWith(expect.objectContaining({ where: { status: 'aberto', concurso: { status: 'aberto', cutoffAt: { gt: expect.any(Date) }, resultado: { is: null } }, OR: [{ cotasIlimitadas:true }, { totalCotas:{ gt:'field-reference' } }] } }));
+    expect(findMany).toHaveBeenCalledWith(expect.objectContaining({ where: { teste: false, arquivadoEm: null, ocultoVitrine: false, status: 'aberto', concurso: { status: 'aberto', cutoffAt: { gt: expect.any(Date) }, resultado: { is: null } }, OR: [{ cotasIlimitadas:true }, { totalCotas:{ gt:'field-reference' } }] } }));
   });
   it('excludes sold out and invalid finite capacity, retaining unlimited and available pools', async () => {
     const { service } = setup([base({id:'sold',cotasVendidas:10}),base({id:'unknown',totalCotas:null}),base({id:'available'}),base({id:'unlimited',cotasIlimitadas:true,totalCotas:null})]);

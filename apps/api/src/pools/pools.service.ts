@@ -18,6 +18,7 @@ import { CreatePoolDto, DefinePoolNumbersDto, GenerateGamesDto, PoolGameDto, Upd
 import { evaluateReleaseGate } from './release-gate';
 import { effectiveSaleWindow, parseSalesRules, saleWindow } from './sales-rules';
 import { onSaleContestWhere } from './pool-auto-close';
+import { POOL_PUBLIC_WHERE, POOL_SHOWCASE_WHERE } from './pool-controls.service';
 
 @Injectable()
 export class PoolsService {
@@ -26,7 +27,7 @@ export class PoolsService {
   /** Dedicated storefront: history remains accessible without appearing for sale. */
   async listAvailable() {
     const pools = await this.prisma.bolao.findMany({
-      where: { status: StatusBolao.aberto, concurso: { status: 'aberto', cutoffAt: { gt: new Date() }, resultado: { is: null } },
+      where: { ...POOL_SHOWCASE_WHERE, status: StatusBolao.aberto, concurso: { status: 'aberto', cutoffAt: { gt: new Date() }, resultado: { is: null } },
         OR: [{ cotasIlimitadas: true }, { totalCotas: { gt: this.prisma.bolao.fields.cotasVendidas } }] },
       include: { concurso: true, grupo: true, jogos: { orderBy: { ordem: 'asc' } } },
       orderBy: [{ concurso: { cutoffAt: 'asc' } }, { criadoEm: 'desc' }], take: 100,
@@ -36,7 +37,7 @@ export class PoolsService {
 
   async listHistory() {
     const pools = await this.prisma.bolao.findMany({
-      where: { status: { in: [StatusBolao.aberto, StatusBolao.fechado, StatusBolao.registrado, StatusBolao.apurado] },
+      where: { ...POOL_SHOWCASE_WHERE, status: { in: [StatusBolao.aberto, StatusBolao.fechado, StatusBolao.registrado, StatusBolao.apurado] },
         OR: [{ concurso: { cutoffAt: { lte: new Date() } } }, { concurso: { resultado: { isNot: null } } }, { status: StatusBolao.apurado }] },
       include: { concurso: { include: { resultado: true } }, grupo: true, jogos: { orderBy: { ordem: 'asc' } } },
       orderBy: [{ concurso: { dataSorteio: 'desc' } }, { criadoEm: 'desc' }], take: 50,
@@ -47,7 +48,7 @@ export class PoolsService {
   /** Bolões cujo concurso já foi sorteado (com os números oficiais), do sorteio mais recente para o mais antigo. */
   async listDrawn() {
     const pools = await this.prisma.bolao.findMany({
-      where: { status: { in: [StatusBolao.aberto, StatusBolao.fechado, StatusBolao.registrado, StatusBolao.apurado] }, concurso: { resultado: { isNot: null } } },
+      where: { ...POOL_SHOWCASE_WHERE, status: { in: [StatusBolao.aberto, StatusBolao.fechado, StatusBolao.registrado, StatusBolao.apurado] }, concurso: { resultado: { isNot: null } } },
       include: { concurso: { include: { resultado: true } }, grupo: true, jogos: { orderBy: { ordem: 'asc' } } },
       orderBy: [{ concurso: { dataSorteio: 'desc' } }, { criadoEm: 'desc' }], take: 12,
     });
@@ -56,7 +57,7 @@ export class PoolsService {
 
   async listPublic() {
     const pools = await this.prisma.bolao.findMany({
-      where: { status: { in: [StatusBolao.aberto, StatusBolao.fechado, StatusBolao.registrado, StatusBolao.apurado] } },
+      where: { ...POOL_SHOWCASE_WHERE, status: { in: [StatusBolao.aberto, StatusBolao.fechado, StatusBolao.registrado, StatusBolao.apurado] } },
       include: { concurso: true, grupo: true, jogos: { orderBy: { ordem: 'asc' } } },
       orderBy: { criadoEm: 'desc' },
       take: 100,
@@ -72,7 +73,7 @@ export class PoolsService {
 
   /** Página do grupo é área de venda: só bolão aberto de concurso que ainda não passou do horário limite. */
   async getGroupBySlug(slug: string) {
-    const group = await this.prisma.grupo.findUnique({ where: { slug }, include: { _count: { select: { membros: true } }, boloes: { where: { status: StatusBolao.aberto, concurso: onSaleContestWhere() }, include: { concurso: true, grupo: true, jogos: { orderBy: { ordem: 'asc' } } }, orderBy: { criadoEm: 'desc' }, take: 50 }, boloesOfertados: { where: { status: StatusBolao.aberto, concurso: onSaleContestWhere() }, include: { concurso: true, grupo: true, jogos: { orderBy: { ordem: 'asc' } } }, orderBy: { criadoEm: 'desc' }, take: 50 } } });
+    const group = await this.prisma.grupo.findUnique({ where: { slug }, include: { _count: { select: { membros: true } }, boloes: { where: { ...POOL_PUBLIC_WHERE, status: StatusBolao.aberto, concurso: onSaleContestWhere() }, include: { concurso: true, grupo: true, jogos: { orderBy: { ordem: 'asc' } } }, orderBy: { criadoEm: 'desc' }, take: 50 }, boloesOfertados: { where: { ...POOL_PUBLIC_WHERE, status: StatusBolao.aberto, concurso: onSaleContestWhere() }, include: { concurso: true, grupo: true, jogos: { orderBy: { ordem: 'asc' } } }, orderBy: { criadoEm: 'desc' }, take: 50 } } });
     if (!group) throw new NotFoundException('Grupo não encontrado.');
     return { id: group.id, nome: group.nome, slug: group.slug, tipo: group.tipo, descricao: group.descricao, totalMembros: group._count?.membros ?? 0, boloes: [...group.boloes, ...(group.boloesOfertados ?? []).filter((pool) => !group.boloes.some((own) => own.id === pool.id))].sort((a, b) => b.criadoEm.getTime() - a.criadoEm.getTime()).map((pool) => this.toPublic(pool)) };
   }

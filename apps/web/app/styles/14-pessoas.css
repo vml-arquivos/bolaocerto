@@ -392,3 +392,31 @@ body.has-pdf-viewer { overflow: hidden; }
 .admin-footer-link { padding: 6px 6px; gap: 5px; font-size: 12px; }
 .admin-footer-link svg { width: 14px; height: 14px; }
 .admin-nav-link.is-active::before { display: none; }
+
+/* Extrato (ficha do afiliado, ficha do cliente e painel do afiliado): filtros, resumo, tabela e botões de arquivo. */
+.statement-panel { margin-top: 18px; padding: 16px; border: 1px solid var(--border); border-radius: 14px; background: var(--surface); }
+.statement-head { display: flex; flex-wrap: wrap; align-items: center; gap: 10px 14px; }
+.statement-head > strong { font-size: 16px; margin-right: auto; }
+.statement-filters, .statement-actions { display: flex; flex-wrap: wrap; gap: 8px; align-items: center; }
+.statement-filters select, .statement-filters input { min-height: 34px; padding: 0 10px; border: 1px solid var(--border-strong); border-radius: 10px; background: var(--surface-muted); color: inherit; font: inherit; font-size: 13px; }
+.statement-summary { display: grid; grid-template-columns: repeat(auto-fit, minmax(140px, 1fr)); gap: 8px; margin: 14px 0 0; }
+.statement-summary div { padding: 10px 12px; border: 1px solid var(--border); border-radius: 10px; background: var(--surface-muted); }
+.statement-summary dt { font-size: 12px; color: var(--text-muted); }
+.statement-summary dd { margin: 2px 0 0; font-size: 17px; font-weight: 700; }
+.statement-table { margin-top: 14px; overflow-x: auto; }
+.statement-table table { width: 100%; border-collapse: collapse; font-size: 13px; }
+.statement-table th, .statement-table td { padding: 8px 10px; border-bottom: 1px solid var(--border); text-align: left; white-space: nowrap; }
+.statement-table th { font-size: 12px; color: var(--text-muted); font-weight: 600; }
+.statement-table .is-number { text-align: right; font-variant-numeric: tabular-nums; }
+.statement-panel .muted { margin-top: 12px; }
+@media (max-width: 720px) {
+  .statement-head > strong { width: 100%; }
+  .statement-filters, .statement-actions { width: 100%; }
+  .statement-filters select, .statement-filters input { flex: 1 1 140px; }
+  .statement-actions button { flex: 1 1 auto; }
+  .statement-table thead { display: none; }
+  .statement-table table, .statement-table tbody, .statement-table tr, .statement-table td { display: block; width: 100%; }
+  .statement-table tr { padding: 8px 0; border-bottom: 1px solid var(--border); }
+  .statement-table td { display: flex; justify-content: space-between; gap: 12px; padding: 4px 2px; border: 0; white-space: normal; text-align: right; }
+  .statement-table td::before { content: attr(data-label); color: var(--text-muted); font-size: 12px; text-align: left; }
+}

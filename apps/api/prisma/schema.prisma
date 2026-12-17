@@ -413,6 +413,12 @@ model Bolao {
   ofertaBlGrupoId       String?             @map("oferta_bl_grupo_id") @db.Uuid
   ofertaBlEm            DateTime?           @map("oferta_bl_em")
   ofertaBlPor           String?             @map("oferta_bl_por") @db.Uuid
+  /// Bolão de teste: não aparece no site, não vai para afiliados e só a equipe consegue comprar.
+  teste                 Boolean             @default(false)
+  /// Fora da vitrine: some das listas do site, mas o link do bolão continua vendendo.
+  ocultoVitrine         Boolean             @default(false) @map("oculto_vitrine")
+  /// Arquivado: bolão encerrado que sai das listas (site e painel); fica guardado no histórico.
+  arquivadoEm           DateTime?           @map("arquivado_em")
   criadoEm              DateTime            @default(now()) @map("criado_em")
   concurso              Concurso            @relation(fields: [concursoId], references: [id])
   grupo                 Grupo               @relation(fields: [grupoId], references: [id])

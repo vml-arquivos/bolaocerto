@@ -62,4 +62,27 @@ export class ReportsController {
   async poolSheet(@Param('id', ParseUUIDPipe) id: string, @Query() query: ReportQueryDto, @CurrentUser() admin: AuthUser, @Res({ passthrough: true }) response: Response) {
     return respond(await this.reports.poolSheet(id, query, admin), response);
   }
+
+  @Get('extrato-afiliado/:id')
+  async affiliateStatement(@Param('id', ParseUUIDPipe) id: string, @Query() query: ReportQueryDto, @CurrentUser() admin: AuthUser, @Res({ passthrough: true }) response: Response) {
+    return respond(await this.reports.affiliateStatement(id, query, admin), response);
+  }
+
+  @Get('extrato-cliente/:id')
+  async clientStatement(@Param('id', ParseUUIDPipe) id: string, @Query() query: ReportQueryDto, @CurrentUser() admin: AuthUser, @Res({ passthrough: true }) response: Response) {
+    return respond(await this.reports.clientStatement(id, query, admin), response);
+  }
+}
+
+/** O próprio afiliado tira o extrato das vendas dele (comprador só com primeiro nome e inicial). */
+@Controller('afiliados/me/extrato')
+@UseGuards(JwtAuthGuard, RolesGuard)
+@Roles('afiliado')
+export class AffiliateStatementController {
+  constructor(private readonly reports: ReportsService) {}
+
+  @Get()
+  async statement(@Query() query: ReportQueryDto, @CurrentUser() user: AuthUser, @Res({ passthrough: true }) response: Response) {
+    return respond(await this.reports.affiliateStatement(null, { ...query, afiliadoId: undefined }, user), response);
+  }
 }

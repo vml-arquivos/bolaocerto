@@ -8,6 +8,8 @@ import { LevelBadge } from '../admin-affiliate-level';
 import { dateOnly, dateTime, fetchAdmin, money, statusClass, statusLabel } from './shared';
 import type { RecordValue } from './shared';
 import { InviterInfo } from './invite-commission';
+import { StatementPanel } from '../statement-panel';
+import { authFetch } from '../admin-ui';
 import { FichaEmpty, FichaGrid, FichaHead, FichaSection, FichaStats, InfoList, KYC_TEXT, phoneText } from './ficha';
 
 type Notify = (type: 'success' | 'error', text: string) => void;
@@ -111,6 +113,7 @@ export function AffiliateFicha({ id, notify, onClose, onEdit, onChanged }: { id:
           </FichaSection>}
         </div>
       </FichaGrid>
+      <StatementPanel endpoint={`/api/v1/admin/relatorios/extrato-afiliado/${id}`} fetcher={authFetch} title="Extrato de vendas do afiliado" />
     </div>
   </AdminDrawer>;
 }
