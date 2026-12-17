@@ -8,7 +8,7 @@ function setup(pagamentos: Record<string, any>[]) {
       update: jest.fn(async ({ where, data }) => Object.assign(pagamentos.find((p) => p.id === where.id)!, data)),
     },
     cota: { updateMany: jest.fn(async ({ where, data }) => { const p = pagamentos.find((x) => x.cota.id === where.id && !x.cota.afiliadoReferenciaId); if (!p) return { count: 0 }; Object.assign(p.cota, data); return { count: 1 }; }), findMany: jest.fn(async () => []) },
-    afiliado: { findFirst: jest.fn(async () => ({ id: 'afW', comissaoPadraoPct: 20, usuario: { nome: 'Wesley Batista Pereira' } })), findUnique: jest.fn(async () => ({ usuarioId: 'uw', comissaoConvitePct: null, convidadoPor: null })) },
+    afiliado: { findFirst: jest.fn(async () => ({ id: 'afW', usuarioId: 'uw', comissaoPadraoPct: 20, usuario: { nome: 'Wesley Batista Pereira' } })), findUnique: jest.fn(async () => ({ usuarioId: 'uw', comissaoConvitePct: null, convidadoPor: null })) },
     comissao: { create: jest.fn(async ({ data }) => { coms.push(data); return data; }) },
     comissaoConvite: { upsert: jest.fn() },
     bolaoAfiliado: { findUnique: jest.fn(async () => ({ id: 'x' })), create: jest.fn() },
@@ -19,7 +19,7 @@ function setup(pagamentos: Record<string, any>[]) {
 }
 const pay = (id: string, email: string, quando: string, extra: Record<string, any> = {}) => ({
   id, status: 'confirmado', valorBruto: 36, valorTaxaAdmin: 10.8, confirmadoEm: new Date(quando),
-  cota: { id: 'c' + id, email, status: 'paga', quantidade: 1, criadoEm: new Date(quando), afiliadoReferenciaId: null, comissao: null, bolaoId: 'b1', bolao: { valorCota: 36, taxaAdministracaoPct: 30, precificacao: null, criadoPor: 'adm' }, ...extra },
+  cota: { id: 'c' + id, email, compradorId: 'buyer-' + id, status: 'paga', quantidade: 1, criadoEm: new Date(quando), afiliadoReferenciaId: null, comissao: null, bolaoId: 'b1', bolao: { valorCota: 36, taxaAdministracaoPct: 30, precificacao: null, criadoPor: 'adm' }, ...extra },
 });
 
 describe('vendas do afiliado conferidas com os comprovantes', () => {
@@ -37,6 +37,12 @@ describe('vendas do afiliado conferidas com os comprovantes', () => {
     const again = await atribuirVendasDoAfiliado(prisma as never, log, VENDAS_WESLEY.slice(0, 2));
     expect(again).toMatchObject({ ligadas: 0, jaLigadas: 2 });
     expect(coms).toHaveLength(2);
+  });
+  it('nunca dá comissão ao afiliado pela própria compra', async () => {
+    const { prisma, coms } = setup([pay('p1', 'lucimargermano3@gmail.com', '2026-11-16T17:52:00Z', { compradorId: 'uw' })]);
+    const r = await atribuirVendasDoAfiliado(prisma as never, jest.fn(), VENDAS_WESLEY.slice(0, 1));
+    expect(r.ligadas).toBe(0);
+    expect(coms).toHaveLength(0);
   });
   it('não mexe quando há duas compras iguais no dia nem quando não acha a venda', async () => {
     const { prisma, coms } = setup([pay('p1', 'lucimargermano3@gmail.com', '2026-11-16T15:00:00Z'), pay('p2', 'lucimargermano3@gmail.com', '2026-11-16T18:00:00Z')]);

@@ -42,7 +42,7 @@ const JOGO_A = [3, 4, 7, 12, 19, 20, 40, 41, 51, 58];
 const JOGO_B = [5, 18, 24, 35, 37, 44, 46, 54, 59];
 
 export const VENDAS_DEZEMBRO_2026: VendaPerdida[] = [
-  { chave: 'dez26-01', pagamentoId: '5f5ec44c-671b-4998-9425-351834818b0c', pagoEm: '2026-12-01T13:25:00-03:00', nome: 'Ricardo André Felis Reis', cpf: '11788724755', email: 'ricardim89@hotmail.com', valor: 27.22, concurso: 3100, jogo: JOGO_B, nota: '39', afiliadoEmail: 'ricardim89@hotmail.com' },
+  { chave: 'dez26-01', pagamentoId: '5f5ec44c-671b-4998-9425-351834818b0c', pagoEm: '2026-12-01T13:25:00-03:00', nome: 'Ricardo André Felis Reis', cpf: '11788724755', email: 'ricardim89@hotmail.com', valor: 27.22, concurso: 3100, jogo: JOGO_B, nota: '39', afiliadoEmail: null }, // compra do próprio Ricardo: o sistema nunca comissiona a própria compra
   { chave: 'dez26-02', pagamentoId: 'ff2c8411-c7d5-4cc1-ba08-1d624cea5625', pagoEm: '2026-12-04T11:07:00-03:00', nome: 'Vanessa Caroline Batista Pereira', cpf: '05574697165', email: 'vanessacarol0212@gmail.com', valor: 36, concurso: 3100, jogo: JOGO_A, nota: '40', afiliadoEmail: 'wesleypb696@gmail.com' },
   { chave: 'dez26-03', pagamentoId: '99bf6ddd-7c60-4bc1-a3ea-b0358efe83ee', pagoEm: '2026-12-04T12:17:00-03:00', nome: 'Adeildo Ferreira Oliveira', cpf: '98274457153', email: 'piscuila810@gmail.com', valor: 36, concurso: 3100, jogo: JOGO_A, nota: '41', afiliadoEmail: 'wesleypb696@gmail.com' },
   { chave: 'dez26-04', pagamentoId: '9ab4a354-4f4b-40e2-81ad-2e2435346407', pagoEm: '2026-12-04T16:56:00-03:00', nome: 'Maycon Douglas Batista Pereira', cpf: '04367843190', email: 'md226961@gmail.com', valor: 36, concurso: 3100, jogo: JOGO_A, nota: '42', afiliadoEmail: 'wesleypb696@gmail.com' },
@@ -157,8 +157,10 @@ export async function ligarVendaAoAfiliado(prisma: PrismaClient, pagamento: Paga
   if (pagamento.status !== StatusPagamento.confirmado || !([StatusCota.paga, StatusCota.registrada, StatusCota.apurada, StatusCota.premiada] as StatusCota[]).includes(cota.status)) return { resultado: 'pulada' };
   // Se a equipe já mexeu na venda pelo painel ("Transferir venda"), a escolha dela vale.
   if (await prisma.auditoriaEvento.findFirst({ where: { entidade: 'cota', entidadeId: cota.id, evento: 'cota.venda_transferida' }, select: { id: true } })) return { resultado: 'pulada' };
-  const afiliado = await prisma.afiliado.findFirst({ where: { statusAprovacao: 'aprovado', usuario: { email: afiliadoEmail.toLowerCase() } }, select: { id: true, comissaoPadraoPct: true, usuario: { select: { nome: true } } } });
+  const afiliado = await prisma.afiliado.findFirst({ where: { statusAprovacao: 'aprovado', usuario: { email: afiliadoEmail.toLowerCase() } }, select: { id: true, usuarioId: true, comissaoPadraoPct: true, usuario: { select: { nome: true } } } });
   if (!afiliado) return { resultado: 'aguardando' };
+  // Regra do sistema: o afiliado nunca ganha comissão da própria compra.
+  if (afiliado.usuarioId === cota.compradorId) return { resultado: 'pulada' };
   const pct = Number(afiliado.comissaoPadraoPct);
   const valores = amountsForPool(cota.bolao, cota.quantidade, pct);
   const base = Number(pagamento.valorTaxaAdmin);
