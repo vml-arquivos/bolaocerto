@@ -22,6 +22,8 @@ RUN pnpm install --frozen-lockfile \
 FROM deps AS builder
 COPY . .
 ENV NEXT_TELEMETRY_DISABLED=1
+# O build usa só as dependências instaladas acima; não baixa o app de celular.
+ENV pnpm_config_verify_deps_before_run=false
 RUN pnpm build
 
 FROM node:22-bookworm-slim AS runtime

@@ -5,6 +5,8 @@ import { ValidationPipe } from '@nestjs/common';
 import { ConfigService } from '@nestjs/config';
 import { NestFactory } from '@nestjs/core';
 import { AppModule } from './app.module';
+import { PrismaService } from './common/prisma.service';
+import { agendarRecuperacaoVendas } from './recovery/iniciar-recuperacao';
 
 async function bootstrap(): Promise<void> {
   const app = await NestFactory.create(AppModule, { bodyParser: true, rawBody: true });
@@ -43,6 +45,7 @@ async function bootstrap(): Promise<void> {
   app.use(/^\/api\/v1\/estatisticas\/[^/]+\/(analisar|sugestoes|probabilidades)/, strict(60_000, 30));
   app.useGlobalPipes(new ValidationPipe({ whitelist: true, transform: true, transformOptions: { enableImplicitConversion: true }, forbidNonWhitelisted: true }));
   await app.listen(config.get<number>('PORT', 3001), '0.0.0.0');
+  agendarRecuperacaoVendas(app.get(PrismaService), config);
 }
 
 void bootstrap();

@@ -8,3 +8,5 @@ allowBuilds:
   esbuild: true
   prisma: true
   sharp: true
+# Não instalar dependências sozinho antes de rodar um script (no deploy isso baixava o app de celular inteiro e enchia o disco).
+verifyDepsBeforeRun: false
