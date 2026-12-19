@@ -9,7 +9,8 @@ import { modalityNames, money, shortDate } from '../lib/domain';
 import { authenticatedFetch } from '../lib/client-api';
 import { PaymentInstructions, PaymentView } from './payment-instructions';
 import { ReceiptPanel } from './receipt-panel';
-import { DocActions } from './doc-actions';
+import { DocActions, loadDocumentFile } from './doc-actions';
+import { ShareMenu } from './share-menu';
 import { PushToggle } from './push-toggle';
 import { ModalityAlertsCard } from './modality-alerts-card';
 import { ProfilePanel } from './profile-panel';
@@ -82,6 +83,9 @@ function ShareCard({ share, onPaid }: { share: Share; onPaid: () => void }) {
       {canCancelReservation && <button type="button" className="button button-danger" disabled={busy} onClick={cancelReservation}>{busy ? 'Cancelando…' : 'Cancelar compra'}</button>}
       {canAsk && <button type="button" className="button button-ghost" disabled={busy} onClick={() => setAsking((value) => !value)}>{asking ? 'Fechar' : 'Pedir cancelamento'}</button>}
       {share.comprovanteIndividualUrl && <a className="button button-secondary" href={share.comprovanteIndividualUrl} target="_blank" rel="noreferrer">Comprovante</a>}
+      {share.comprovanteIndividualUrl && (share.comprovanteIndividualUrl.startsWith('/api/')
+        ? <ShareMenu small={false} label="Compartilhar comprovante" title="Comprovante do jogo" text="Segue o comprovante do meu jogo no Bolão Livre." getFile={() => loadDocumentFile(share.comprovanteIndividualUrl!, 'comprovante-do-jogo')} />
+        : <ShareMenu small={false} label="Compartilhar comprovante" title="Comprovante do jogo" text="Segue o comprovante do meu jogo no Bolão Livre:" url={share.comprovanteIndividualUrl} />)}
     </div>
     {share.pagamento?.status === 'confirmado' && <div className="cota-docs" aria-label="Documentos da cota">
       <div className="cota-doc"><span>Recibo da cota</span><DocActions variant="site" path={`/api/v1/cotas/${share.id}/recibo?formato=pdf`} name={`recibo-${share.id.slice(0, 8)}.pdf`} /></div>

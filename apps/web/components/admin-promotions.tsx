@@ -1,6 +1,7 @@
 'use client';
 
 import { FormEvent, useCallback, useEffect, useState } from 'react';
+import { ShareMenu } from './share-menu';
 import { api, chip, dateTime, Kpi, Notify, Panel, Rec, Table, Empty } from './admin-ui';
 
 const cents = (value: unknown) => new Intl.NumberFormat('pt-BR', { style: 'currency', currency: 'BRL' }).format(Number(value ?? 0) / 100);
@@ -143,6 +144,7 @@ export function PromotionsAdminView({ notify }: { notify: Notify }) {
           <td className="admin-row-actions">
             <button className="admin-button admin-button-small admin-button-ghost" onClick={() => void copyText(coupon.codigo).then((ok) => notify(ok ? 'success' : 'error', ok ? `Código ${coupon.codigo} copiado.` : 'Não foi possível copiar. Selecione o código e copie.'))}>Copiar código</button>
             <button className="admin-button admin-button-small admin-button-ghost" onClick={() => void copyText(`${siteUrl()}/?cupom=${encodeURIComponent(coupon.codigo)}`).then((ok) => notify(ok ? 'success' : 'error', ok ? 'Link com o cupom copiado.' : 'Não foi possível copiar o link.'))}>Copiar link</button>
+            <ShareMenu variant="admin" title={`Cupom ${coupon.codigo}`} text={`Use o cupom ${coupon.codigo} no Bolão Livre:`} url={`${siteUrl()}/?cupom=${encodeURIComponent(coupon.codigo)}`} />
             <button className="admin-button admin-button-small admin-button-ghost" disabled={busy} onClick={() => void showUses(coupon)}>Usos</button>
             {coupon.ativo ? <button className="admin-button admin-button-small admin-button-ghost" disabled={busy} onClick={() => void run(async () => { await post(`/api/v1/admin/cupons/${coupon.id}/pausar`, 'POST'); return `Cupom ${coupon.codigo} pausado.`; })}>Pausar</button>
               : <button className="admin-button admin-button-small admin-button-primary" disabled={busy} onClick={() => void run(async () => { await post(`/api/v1/admin/cupons/${coupon.id}/ativar`, 'POST'); return `Cupom ${coupon.codigo} ativado.`; })}>Ativar</button>}

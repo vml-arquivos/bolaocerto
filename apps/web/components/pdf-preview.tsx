@@ -1,5 +1,6 @@
 'use client';
 import { useEffect, useRef, useState } from 'react';
+import { ShareMenu } from './share-menu';
 
 /*
  * Prévia do PDF exatamente como será impresso: cada página desenhada como uma folha A4.
@@ -31,6 +32,7 @@ const isIos = () => typeof navigator !== 'undefined' && /iPad|iPhone|iPod/.test(
 
 export function PdfPreview({ title, filename, load, onClose }: { title: string; filename: string; load: () => Promise<Blob>; onClose: () => void }) {
   const pagesRef = useRef<HTMLDivElement>(null);
+  const blobRef = useRef<Blob | null>(null);
   const [url, setUrl] = useState<string | null>(null);
   const [state, setState] = useState<'loading' | 'ready' | 'fallback' | 'error'>('loading');
   const [error, setError] = useState('');
@@ -45,6 +47,7 @@ export function PdfPreview({ title, filename, load, onClose }: { title: string; 
       try {
         const blob = await load();
         if (cancelled) return;
+        blobRef.current = blob;
         objectUrl = URL.createObjectURL(blob);
         setUrl(objectUrl);
         let lib: PdfLib;
@@ -106,6 +109,7 @@ export function PdfPreview({ title, filename, load, onClose }: { title: string; 
       <button type="button" className="pdf-viewer-back" onClick={onClose} aria-label="Fechar">‹ <span>Voltar</span></button>
       <div className="pdf-viewer-title"><strong>{title}</strong>{pages > 0 && <small>{pages} {pages === 1 ? 'página' : 'páginas'} · como sai impresso</small>}</div>
       <div className="pdf-viewer-actions">
+        {url && <ShareMenu buttonClassName="pdf-viewer-button" title={title} text={`Segue o documento: ${title}`} getFile={async () => new File([blobRef.current!], filename, { type: blobRef.current?.type || 'application/pdf' })} />}
         <button type="button" className="pdf-viewer-button" disabled={!url} onClick={print}>Imprimir</button>
         <button type="button" className="pdf-viewer-button is-primary" disabled={!url} onClick={download}>Baixar</button>
       </div>

@@ -1,6 +1,7 @@
 'use client';
 
 import { useCallback, useEffect, useState, type FormEvent } from 'react';
+import { ShareMenu } from './share-menu';
 import { useIsSuperAdmin } from './staff-gate';
 
 type Invite = { id: string; codigo: string; tipo: 'operacao' | 'admin'; status: string; emailDestino?: string | null; expiraEm: string; usadoEm?: string | null; usadoPor?: { nome?: string; email?: string } | null };
@@ -75,7 +76,8 @@ export function StaffInvitePanel({ onNotice }: { onNotice?: (message: string) =>
     {error && <div className="form-message form-error" role="alert">{error}</div>}
     {created && <div className="admin-generated-link"><div><span>Link gerado · vale até {dateFormat.format(new Date(created.expiraEm))}{created.emailEnviado ? ` · enviado para ${created.email}` : ''}</span><strong>{created.link}</strong></div>
       <button type="button" className="admin-button admin-button-primary" onClick={() => void copy('novo', created.link)}>{copied === 'novo' ? 'Copiado!' : 'Copiar link'}</button>
-      <a className="admin-button admin-button-secondary" href={`https://wa.me/?text=${encodeURIComponent(`Faça o seu cadastro na equipe do Bolão Livre: ${created.link}`)}`} target="_blank" rel="noreferrer">WhatsApp</a></div>}
+      <a className="admin-button admin-button-secondary" href={`https://wa.me/?text=${encodeURIComponent(`Faça o seu cadastro na equipe do Bolão Livre: ${created.link}`)}`} target="_blank" rel="noreferrer">WhatsApp</a>
+      <ShareMenu variant="admin" small={false} title="Convite para a equipe do Bolão Livre" text="Faça o seu cadastro na equipe do Bolão Livre:" url={created.link} /></div>}
     {items.length > 0 && <div className="staff-invite-list"><h3>Links da equipe</h3>
       <ul>{items.map((invite) => { const waiting = statusOf(invite) === 'Aguardando cadastro'; return <li key={invite.id}>
         <div><strong>{ROLE_LABEL[invite.tipo]}</strong><small>{invite.emailDestino ?? 'Qualquer e-mail'} · {statusOf(invite)} · até {dateFormat.format(new Date(invite.expiraEm))}</small></div>

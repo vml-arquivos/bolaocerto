@@ -1,5 +1,6 @@
 'use client';
 import { FormEvent, useEffect, useRef, useState } from 'react';
+import { ShareMenu } from './share-menu';
 import { authenticatedFetch } from '../lib/client-api';
 import { AdminDrawer } from './admin-drawer';
 import { useIsSuperAdmin } from './staff-gate';
@@ -90,7 +91,7 @@ export function AdminUserEditor({ id, onClose, onDone }: { id: string; onClose: 
       <hr/><h3>Recuperação de senha</h3>
       
       <div className="admin-row-actions"><button className="admin-button admin-button-ghost" disabled={busy || Boolean(user.desativadoEm)} onClick={() => void action('link')}>Gerar link de redefinição</button><button className="admin-button admin-button-ghost" disabled={busy || Boolean(user.desativadoEm)} onClick={() => void action('reset')}>Enviar redefinição de senha</button><button className="admin-button admin-button-ghost" disabled={busy} onClick={() => void action(user.desativadoEm ? 'restore' : 'remove')}>{user.desativadoEm ? 'Reativar conta' : 'Remover acesso'}</button></div>
-      {resetLink && <div className="notice"><label className="admin-field"><span>Link pessoal de redefinição</span><input readOnly value={resetLink.link} onFocus={e => e.currentTarget.select()} /></label><p>Válido até {new Date(resetLink.expiraEm).toLocaleString('pt-BR')}. {resetLink.aviso}</p><button className="admin-button" type="button" onClick={async () => { try { await navigator.clipboard.writeText(resetLink.link); setMessage('Link copiado. Envie somente ao titular da conta.'); } catch { setMessage('Selecione o campo do link e copie manualmente.'); } }}>Copiar link</button><button className="admin-button admin-button-ghost" type="button" onClick={() => setResetLink(null)}>Ocultar link</button><p className="admin-help">Ocultar fecha a exibição; o link continua válido até ser usado, substituído ou expirar.</p></div>}
+      {resetLink && <div className="notice"><label className="admin-field"><span>Link pessoal de redefinição</span><input readOnly value={resetLink.link} onFocus={e => e.currentTarget.select()} /></label><p>Válido até {new Date(resetLink.expiraEm).toLocaleString('pt-BR')}. {resetLink.aviso}</p><button className="admin-button" type="button" onClick={async () => { try { await navigator.clipboard.writeText(resetLink.link); setMessage('Link copiado. Envie somente ao titular da conta.'); } catch { setMessage('Selecione o campo do link e copie manualmente.'); } }}>Copiar link</button><button className="admin-button admin-button-ghost" type="button" onClick={() => setResetLink(null)}>Ocultar link</button><ShareMenu variant="admin" small={false} label="Enviar ao titular" title="Redefinir a senha do Bolão Livre" text="Use este link pessoal para criar uma nova senha no Bolão Livre. Não repasse a ninguém:" url={resetLink.link} /><p className="admin-help">Ocultar fecha a exibição; o link continua válido até ser usado, substituído ou expirar.</p></div>}
       <button className="admin-button admin-button-danger" disabled={busy} onClick={() => void action('delete')}>Excluir conta</button>
       
     </>}

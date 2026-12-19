@@ -1,5 +1,6 @@
 import { canPurchase, saleRuleState, withinSaleWindow } from '../lib/pool-availability';
 import Link from 'next/link';
+import { ShareMenu } from './share-menu';
 import type { CSSProperties } from 'react';
 import { modalityNames, money, PublicPool, shortDate } from '../lib/domain';
 import { lotteryVisual } from '../lib/lottery-config';
@@ -26,6 +27,7 @@ export function PoolCard({ pool, now }: { pool: PublicPool; now: number }) {
       {pool.liberacao?.condicional && <ReleaseMeter release={pool.liberacao} compact />}
       <div className={`progress-block ${progressState}`}><div className="progress-head"><span>{unlimited ? 'Disponibilidade ilimitada' : `${progress}% preenchido`}</span><strong>{unlimited ? 'Cotas livres' : `${pool.cotasDisponiveis} cotas livres`}</strong></div>{unlimited ? <div className="unlimited-badge">Reservas sob demanda</div> : <div className="progress" aria-label={`${progress}% das cotas preenchidas`}><i style={{ width: `${progress}%` }} /></div>}</div>
       <div className="pool-bottom"><div className="pool-price"><small>Valor por cota</small><strong>{money(pool.valorCota)}</strong></div><Link className={`button ${isOpen ? 'button-primary' : 'button-disabled'}`} aria-disabled={!isOpen} href={`/boloes/${pool.id}`}>{isOpen ? 'Ver bolão' : locked || (withinSaleWindow(pool, now) && ruleState === 'em_breve') ? 'Ver condição' : 'Consultar'} <span aria-hidden="true">→</span></Link></div>
+      <div className="pool-share"><ShareMenu title={`Bolão ${modalityNames[pool.concurso?.modalidade ?? ''] ?? visual.name}${pool.concurso?.numeroConcurso ? ` · concurso ${concursoNo(pool.concurso.numeroConcurso)}` : ''}`} text={`Bolão ${modalityNames[pool.concurso?.modalidade ?? ''] ?? visual.name}, sorteio ${shortDate(pool.concurso?.dataSorteio)}. Cota de ${money(pool.valorCota)}. Participe pelo Bolão Livre:`} url={`/boloes/${pool.id}`} /></div>
     </div>
   </article>;
 }

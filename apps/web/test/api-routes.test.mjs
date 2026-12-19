@@ -36,6 +36,9 @@ test('toda chamada das telas tem rota correspondente na API', () => {
     const text = readFileSync(file, 'utf8');
     for (const m of text.matchAll(/['"`](\/api\/v1\/[^'"`?\s]*)/g)) {
       let url = m[1].replace('/api/v1', '').replace(/\/$/, '');
+      // Prefixo terminado em "/" (como no robots.ts) libera um grupo de rotas: basta existir rota que comece por ele.
+      const prefix = m[1].endsWith('/') && !url.includes('${');
+      if (prefix) { if (!routes.some((r) => r.path.startsWith(`${url}/`))) missing.push(`${url}/ <- ${file.replace(root, '')}`); continue; }
       const dynamicTail = url.includes('${');
       url = url.replace(/\$\{[^}]*\}?/g, ':x');
       const ok = dynamicTail

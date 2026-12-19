@@ -1,6 +1,7 @@
 'use client';
 import { useEffect, useState } from 'react';
 import { authenticatedFetch } from '../lib/client-api';
+import { ShareMenu } from './share-menu';
 
 type Props = { poolId: string; title: string; detail: string; price: string };
 
@@ -10,8 +11,6 @@ type Props = { poolId: string; title: string; detail: string; price: string };
  */
 export function SharePool({ poolId, title, detail, price }: Props) {
   const [code, setCode] = useState<string | null>(null);
-  const [copied, setCopied] = useState(false);
-  const [open, setOpen] = useState(false);
   const [isClient, setIsClient] = useState(false);
 
   useEffect(() => {
@@ -37,22 +36,8 @@ export function SharePool({ poolId, title, detail, price }: Props) {
   const link = code ? `${origin}/r/${encodeURIComponent(code)}?bolao=${encodeURIComponent(poolId)}` : `${origin}/boloes/${poolId}`;
   const text = `${title} — ${detail}. Cota de ${price}. Participe pelo Bolão Livre:`;
 
-  async function copy() {
-    try { await navigator.clipboard.writeText(link); setCopied(true); window.setTimeout(() => setCopied(false), 2400); } catch { setOpen(true); }
-  }
-  async function share() {
-    if (typeof navigator !== 'undefined' && typeof navigator.share === 'function') {
-      try { await navigator.share({ title, text, url: link }); return; } catch (error) { if ((error as { name?: string }).name === 'AbortError') return; }
-    }
-    setOpen((value) => !value);
-  }
-
   return <div className="share-pool">
-    <button type="button" className="button button-secondary share-pool-button" onClick={() => void share()} aria-expanded={open}><span aria-hidden="true">↗</span> Compartilhar este bolão</button>
-    {open && <div className="share-pool-panel" role="group" aria-label="Compartilhar">
-      <a className="button button-secondary" href={`https://wa.me/?text=${encodeURIComponent(`${text} ${link}`)}`} target="_blank" rel="noreferrer">WhatsApp</a>
-      <button type="button" className="button button-secondary" onClick={() => void copy()}>{copied ? 'Link copiado!' : 'Copiar link'}</button>
-    </div>}
+    <ShareMenu small={false} label="Compartilhar este bolão" className="share-pool-button" title={title} text={text} url={link} />
     <small className="muted share-pool-note">{code && isClient
       ? <>Este link leva o seu código de indicação. Quem entrar por ele fica na sua lista de amigos em Minha conta.</>
       : code

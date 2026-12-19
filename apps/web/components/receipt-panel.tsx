@@ -2,6 +2,8 @@
 
 import { useState } from 'react';
 import { money } from '../lib/domain';
+import { absoluteSiteUrl } from '../lib/share';
+import { ShareMenu } from './share-menu';
 
 /* eslint-disable @typescript-eslint/no-explicit-any */
 type Receipt = Record<string, any>;
@@ -54,6 +56,7 @@ export function ReceiptPanel({ shareId }: { shareId: string }) {
         <tr className="receipt-sum"><td>Taxa de administração total</td><td></td><td className="td-nowrap">{money(v.taxaAdministracao)}</td></tr>
       </tbody></table>
       <div className="receipt-explain">{receipt.explicacoes.map((item: Receipt) => <p key={item.titulo}><strong>{item.titulo}.</strong> {item.texto}</p>)}</div>
+      {receipt.codigoVerificacao && <div style={{ margin: '8px 0' }}><ShareMenu label="Compartilhar recibo" title={`Recibo ${receipt.numero ?? ''}`.trim()} text="Confira o recibo da minha cota no Bolão Livre. O link mostra se o recibo é verdadeiro:" url={absoluteSiteUrl(`/verificar-recibo?cota=${encodeURIComponent(shareId)}&codigo=${encodeURIComponent(String(receipt.codigoVerificacao))}`)} /></div>}
       <small className="muted">Código de verificação: <code>{receipt.codigoVerificacao}</code>{receipt.notaFiscal ? ` · Nota fiscal ${receipt.notaFiscal.numero ? `nº ${receipt.notaFiscal.numero}` : 'em emissão'}` : ''}</small>
     </div>}
   </div>;

@@ -2,6 +2,7 @@
 
 import { useMemo, useState } from 'react';
 import { authenticatedFetch } from '../lib/client-api';
+import { ShareMenu } from './share-menu';
 
 type Loaded = { url: string; name: string; type: string };
 
@@ -20,6 +21,15 @@ async function load(path: string, fallbackName: string): Promise<Loaded> {
 }
 
 const release = (url: string, ms = 120000) => window.setTimeout(() => URL.revokeObjectURL(url), ms);
+
+/** O próprio arquivo (com o login da pessoa), pronto para enviar pelo compartilhar do aparelho. */
+export async function loadDocumentFile(path: string, fallbackName = 'documento'): Promise<File> {
+  const file = await load(path, fallbackName);
+  try {
+    const blob = await (await fetch(file.url)).blob();
+    return new File([blob], file.name, { type: file.type });
+  } finally { URL.revokeObjectURL(file.url); }
+}
 
 export async function viewDocument(path: string, fallbackName = 'documento') {
   const tab = window.open('', '_blank'); // abre já no clique, para o navegador não bloquear
@@ -55,7 +65,7 @@ export async function printDocument(path: string, fallbackName = 'documento') {
  * Botões de um documento: Ver (abre na tela), Baixar e Imprimir — sempre na própria linha, sem abrir detalhe.
  * `extra` acrescenta outro formato (ex.: XML da nota).
  */
-export function DocActions({ path, name, variant = 'admin', extra, onError }: { path: string; name: string; variant?: 'admin' | 'site'; extra?: { label: string; path: string; name: string }; onError?: (message: string) => void }) {
+export function DocActions({ path, name, variant = 'admin', extra, onError, share = true }: { path: string; name: string; variant?: 'admin' | 'site'; extra?: { label: string; path: string; name: string }; onError?: (message: string) => void; share?: boolean }) {
   const [busy, setBusy] = useState('');
   const base = variant === 'admin' ? 'admin-button admin-button-small' : 'button button-secondary button-small';
   async function act(kind: string, fn: () => Promise<void>) {
@@ -68,6 +78,7 @@ export function DocActions({ path, name, variant = 'admin', extra, onError }: { 
     <button type="button" className={`${base} doc-view`} disabled={Boolean(busy)} onClick={() => void act('ver', () => viewDocument(path, name))} title="Abrir na tela">{busy === 'ver' ? 'Abrindo…' : 'Ver'}</button>
     <button type="button" className={`${base} doc-download`} disabled={Boolean(busy)} onClick={() => void act('baixar', () => downloadDocument(path, name))} title="Salvar no aparelho">{busy === 'baixar' ? 'Baixando…' : 'Baixar'}</button>
     <button type="button" className={`${base} doc-print`} disabled={Boolean(busy)} onClick={() => void act('imprimir', () => printDocument(path, name))} title="Imprimir direto">{busy === 'imprimir' ? 'Preparando…' : 'Imprimir'}</button>
+    {share && <ShareMenu variant={variant} title={name} text={`Segue o documento: ${name}`} getFile={() => loadDocumentFile(path, name)} />}
     {extra && <button type="button" className={`${base} doc-extra`} disabled={Boolean(busy)} onClick={() => void act('extra', () => downloadDocument(extra.path, extra.name))} title={`Baixar ${extra.label}`}>{busy === 'extra' ? 'Baixando…' : extra.label}</button>}
   </div>;
 }

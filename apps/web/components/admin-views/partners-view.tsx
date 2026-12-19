@@ -1,6 +1,7 @@
 'use client';
 
 import { FormEvent, useCallback, useEffect, useRef, useState } from 'react';
+import { ShareMenu } from '../share-menu';
 import { AdminDrawer } from '../admin-drawer';
 import { dateTime, fetchAdmin, statusClass, statusLabel, SectionHeading, Panel, Empty, Table } from './shared';
 import type { AdminCtx, RecordValue } from './shared';
@@ -106,7 +107,7 @@ export function PartnersView({ ctx }: { ctx: AdminCtx }) {
   }
 
   return <>
-    <SectionHeading title="Lotéricas" action={<div className="admin-row-actions"><button type="button" className="admin-button admin-button-ghost" onClick={() => void copyLink()}>Copiar link da área da lotérica</button><button type="button" className="admin-button admin-button-primary" onClick={openNew}>Nova lotérica</button></div>} />
+    <SectionHeading title="Lotéricas" action={<div className="admin-row-actions"><button type="button" className="admin-button admin-button-ghost" onClick={() => void copyLink()}>Copiar link da área da lotérica</button><ShareMenu variant="admin" small={false} title="Área da lotérica parceira" text="Entre na área da lotérica parceira do Bolão Livre:" url={typeof window !== 'undefined' ? `${window.location.origin.replace('//admin.', '//')}/loterica/entrar` : '/loterica/entrar'} /><button type="button" className="admin-button admin-button-primary" onClick={openNew}>Nova lotérica</button></div>} />
     {chat && <Conversation key={chat.id} lottery={chat} onClose={() => { setChat(null); void load(); }} notify={notify} onChanged={() => undefined} />}
     {editing && <Panel title={editing === 'nova' ? 'Nova lotérica parceira' : 'Editar lotérica'} description="O acesso é a conta do BL com o e-mail informado. Se a pessoa ainda não tem conta, ela se cadastra no site antes.">
       <form className="admin-form-grid" onSubmit={(event) => void save(event)}>

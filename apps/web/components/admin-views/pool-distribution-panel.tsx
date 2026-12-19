@@ -1,6 +1,7 @@
 'use client';
 
 import { useCallback, useEffect, useRef, useState } from 'react';
+import { ShareMenu } from '../share-menu';
 import { modalityNames } from '../../lib/domain';
 import { Panel, fetchAdmin, dateTime, money } from './shared';
 
@@ -116,6 +117,7 @@ export function PoolDistributionPanel({ pool, onClose, onDone, notify }: { pool:
         <span><strong>{link.afiliadoAlvo ? `Só para ${link.afiliadoAlvo.nome}` : 'Link geral'}</strong> <span className="admin-muted">· enviado por {link.criadoPor} · {dateTime(link.criadoEm)} · {link.aceites} aceite(s){link.revogadoEm ? ' · cancelado' : ''}</span></span>
         {!link.revogadoEm && <span style={{ display: 'flex', gap: 6 }}>
           <button type="button" className="admin-button admin-button-small" onClick={() => void copy(link.caminho, link.id)}>{copied === link.id ? 'Copiado' : 'Copiar link'}</button>
+          <ShareMenu variant="admin" title="Bolão para os afiliados do Bolão Livre" text="Este é o link para você aceitar e vender este bolão no Bolão Livre:" url={fullUrl(link.caminho)} />
           <button type="button" className="admin-button admin-button-small admin-button-ghost" onClick={() => void revoke(link.id)}>Cancelar link</button>
         </span>}
       </div>)}</div> : <p className="admin-note">Nenhum link criado ainda.</p>}

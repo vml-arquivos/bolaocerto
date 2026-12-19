@@ -1,6 +1,7 @@
 'use client';
 
 import { FormEvent, useCallback, useEffect, useState } from 'react';
+import { ShareMenu } from './share-menu';
 import { api, brl, chip, dateOnly, dateTime, Empty, ExportBar, Kpi, label, modalityNames, Notify, Panel, Progress, Rec, ReleaseBadge, Table } from './admin-ui';
 import { AttachmentsPanel } from './admin-attachments';
 import { useSearchParams } from 'next/navigation';
@@ -244,7 +245,7 @@ export function ClientFicha({ id, onClose, onChanged, notify, onEdit }: { id: st
           </FichaSection>
           <FichaSection title="Acesso">
             <div className="ficha-actions"><button type="button" className="admin-button admin-button-small admin-button-ghost" disabled={busy} onClick={() => void generateResetLink()}>Link para nova senha</button><button type="button" className="admin-button admin-button-small admin-button-ghost" disabled={busy} onClick={() => void resetTwoFactor()}>Redefinir 2FA</button></div>
-            {resetLink && <div className="admin-callout" style={{ marginTop: 10 }}><strong>Link (vale 1 hora, uso único):</strong><input readOnly value={resetLink} onFocus={(event) => event.currentTarget.select()} style={{ width: '100%', marginTop: 6 }} aria-label="Link de redefinição" /><button type="button" className="admin-button admin-button-small" style={{ marginTop: 8 }} onClick={() => void navigator.clipboard?.writeText(resetLink).then(() => notify('success', 'Link copiado.')).catch(() => undefined)}>Copiar link</button></div>}
+            {resetLink && <div className="admin-callout" style={{ marginTop: 10 }}><strong>Link (vale 1 hora, uso único):</strong><input readOnly value={resetLink} onFocus={(event) => event.currentTarget.select()} style={{ width: '100%', marginTop: 6 }} aria-label="Link de redefinição" /><button type="button" className="admin-button admin-button-small" style={{ marginTop: 8 }} onClick={() => void navigator.clipboard?.writeText(resetLink).then(() => notify('success', 'Link copiado.')).catch(() => undefined)}>Copiar link</button><span style={{ marginLeft: 8 }}><ShareMenu variant="admin" label="Enviar ao titular" title="Redefinir a senha do Bolão Livre" text="Use este link pessoal (vale 1 hora, uso único) para criar uma nova senha no Bolão Livre. Não repasse a ninguém:" url={resetLink} /></span></div>}
           </FichaSection>
         </div>
         <div className="ficha-col">

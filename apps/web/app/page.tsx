@@ -1,7 +1,7 @@
 import { LiveStorefront } from '../components/live-storefront';
 import type { PublicTestimonial } from '../components/testimonials';
 import { PoolHistory } from '../components/pool-history';
-import { DrawnPools } from '../components/drawn-pools';
+import { awaitingDraw } from '../lib/home-pools';
 import { canPurchase } from '../lib/pool-availability';
 import Image from 'next/image';
 import Link from 'next/link';
@@ -42,8 +42,8 @@ export async function generateMetadata(): Promise<Metadata> {
 
 export default async function HomePage() {
   const now = Date.now();
-  const [poolResult, contestResult, historyResult, drawnResult, homeResult, resultsResult] = await Promise.all([
-    apiGet<PublicPool[]>('/boloes/disponiveis'), apiGet<PublicContest[]>('/concursos'), apiGet<PublicPool[]>('/boloes/historico'), apiGet<PublicPool[]>('/boloes/sorteados'),
+  const [poolResult, contestResult, historyResult, homeResult, resultsResult] = await Promise.all([
+    apiGet<PublicPool[]>('/boloes/disponiveis'), apiGet<PublicContest[]>('/concursos'), apiGet<PublicPool[]>('/boloes/historico'),
     apiGet<HomeConfig>('/home/config'), apiGet<ResultGroup[]>('/resultados/ultimos?porModalidade=5'),
   ]);
   const [blogResult, origin, testimonialResult] = await Promise.all([apiGet<BlogPostSummary[]>('/blog/posts?limite=3'), siteUrl(), apiGet<{ total: number; media: number; items: PublicTestimonial[] }>('/depoimentos?limite=200')]);
@@ -56,9 +56,8 @@ export default async function HomePage() {
   const show = home.secoes;
   const pools = poolResult.data ?? [];
   const poolById = new Map(pools.map((pool) => [pool.id, pool]));
-  const drawnPools = drawnResult.data ?? [];
-  const drawnIds = new Set(drawnPools.map((pool) => pool.id));
-  const closedPools = (historyResult.data ?? []).filter((pool) => !drawnIds.has(pool.id));
+  // Sorteio que já passou não aparece na tela principal (os já sorteados ficam em Resultados).
+  const closedPools = (historyResult.data ?? []).filter((pool) => awaitingDraw(pool, new Date(now)));
   const contests = contestResult.data ?? [];
   const results = resultsResult.data ?? [];
   const openPools = pools.filter((pool) => canPurchase(pool, now)).length;
@@ -113,8 +112,7 @@ export default async function HomePage() {
     <section className="section soft-section" id="boloes"><div className="shell"><div className="section-title"><div><span className="overline">Catálogo BL</span><h2>Bolões disponíveis para você</h2><p>Compare cotas, prêmio estimado e prazo antes de participar.</p></div><span className="section-note"><b>{openPools}</b> oportunidades abertas agora</span></div>{poolResult.error ? <div className="notice notice-error"><strong>Catálogo temporariamente indisponível</strong><span>{poolResult.error}</span></div> : <LotteryCatalog pools={pools} serverNow={now} />}</div></section>
     {show.resultados && <section className="section shell" id="resultados"><div className="section-title"><div><span className="overline">Resultados oficiais</span><h2>Últimos resultados</h2><p>Os números sorteados de cada jogo, direto da CAIXA.</p></div><Link className="section-link" href="/resultados">Ver todos <span aria-hidden="true">→</span></Link></div>{resultsResult.error ? <p role="status">Resultados temporariamente indisponíveis.</p> : <ResultsTabs groups={results} moreHref="/resultados" />}</section>}
     {show.ranking !== false && <RankingTop source="public" title="Ranking dos afiliados" />}
-    {show.sorteados && drawnPools.length > 0 && <section className="section shell" id="sorteados"><div className="section-title"><div><span className="overline">Já sorteados</span><h2>Bolões já sorteados</h2><p>Confira os números oficiais e veja quantos acertos cada jogo teve.</p></div><Link className="section-link" href="/resultados">Ver todos</Link></div>{drawnResult.error ? <p role="status">Resultados temporariamente indisponíveis.</p> : <DrawnPools pools={drawnPools.slice(0, 6)} />}</section>}
-    {show.encerrados && closedPools.length > 0 && <section className="section shell" id="encerrados"><div className="section-title"><div><span className="overline">Acompanhe seus bolões</span><h2>Vendas encerradas</h2><p>Estes bolões não recebem novas compras e aguardam o sorteio ou a apuração.</p></div><Link className="section-link" href="/resultados">Ver histórico</Link></div>{historyResult.error ? <p role="status">Resultados temporariamente indisponíveis. Tente novamente em instantes.</p> : <PoolHistory pools={closedPools.slice(0, 6)} />}</section>}
+    {show.encerrados && closedPools.length > 0 && <section className="section shell" id="encerrados"><div className="section-title"><div><span className="overline">Acompanhe seus bolões</span><h2>Vendas encerradas</h2><p>Estes bolões não recebem novas compras e aguardam o sorteio.</p></div><Link className="section-link" href="/resultados">Ver histórico</Link></div>{historyResult.error ? <p role="status">Resultados temporariamente indisponíveis. Tente novamente em instantes.</p> : <PoolHistory pools={closedPools.slice(0, 6)} />}</section>}
     {show.concursos && <section className="section shell" id="concursos"><div className="section-title"><div><span className="overline">Calendário oficial</span><h2>Próximos concursos</h2><p>Confira prêmio, concurso e data de sorteio em um só lugar.</p></div><span className="section-note"><i className="status-dot-indicator" /> Atualização automática</span></div><div className="contest-list">{contests.slice(0, 8).map((contest) => <article key={contest.id}><span className={`contest-icon ${contest.modalidade}`}>{lotteryVisual(contest.modalidade).icon}</span><div><strong>{modalityNames[contest.modalidade] ?? contest.modalidade}</strong><small>{contestLabel(contest)}</small></div><div><small>Prêmio estimado</small><strong>{money(contest.valorEstimadoPremio)}</strong></div><div><small>Sorteio</small><strong>{shortDate(contest.dataSorteio)}</strong></div><span className={`contest-status ${new Date(contest.cutoffAt).getTime() > now ? 'is-open' : 'is-closed'}`}>{new Date(contest.cutoffAt).getTime() > now ? 'Aberto' : 'Encerrado'}</span></article>)}{!contests.length && <p className="muted empty-list">Nenhum concurso sincronizado.</p>}</div></section>}
     {show.comoFunciona && <section className="section dark-section" id="como-funciona"><div className="shell"><div className="section-title dark-title"><div><span className="overline">Uma jornada mais clara</span><h2>Do concurso ao comprovante</h2><p>Informação objetiva para você decidir no seu ritmo.</p></div></div><div className="steps-grid"><article><span>01</span><h3>Escolha a modalidade</h3><p>Compare jogos, prêmios estimados e datas em uma navegação simples.</p></article><article><span>02</span><h3>Encontre sua cota</h3><p>Veja disponibilidade, valor, taxa e composição da participação.</p></article><article><span>03</span><h3>Reserve com segurança</h3><p>Confirme seus dados e acompanhe a reserva dentro da sua conta.</p></article><article><span>04</span><h3>Acompanhe o resultado</h3><p>Tenha histórico, comprovantes e status da sua participação.</p></article></div><div className="responsible-note"><strong>Jogue com responsabilidade.</strong><span>O BL é uma plataforma independente, não oficial da CAIXA, e o acesso é destinado a maiores de 18 anos.</span><Link href="/termos">Conheça as regras <span aria-hidden="true">→</span></Link></div></div></section>}
     {posts.length > 0 && <section className="section shell home-blog" id="blog"><div className="section-title"><div><span className="overline">Blog do Bolão Livre</span><h2>Dicas e novidades</h2><p>Entenda bolões, modalidades e resultados com informação clara.</p></div><Link className="section-link" href="/blog">Ver todos os artigos <span aria-hidden="true">→</span></Link></div><div className="blog-grid">{posts.map((post) => <BlogCard key={post.id} post={post} />)}</div></section>}

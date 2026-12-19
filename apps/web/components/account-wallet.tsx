@@ -1,5 +1,6 @@
 'use client';
 import Link from 'next/link';
+import { ShareMenu } from './share-menu';
 import { useCallback, useEffect, useState } from 'react';
 import { authenticatedFetch } from '../lib/client-api';
 import { shortDate } from '../lib/domain';
@@ -62,10 +63,6 @@ export function ReferralTab({ pixMissing, onOpenData }: { pixMissing: boolean; o
   const link = `${origin}${data.caminho}`;
   const message = `Estou participando de bolões da Lotofácil, Mega-Sena e outras loterias pelo Bolão Livre. Entre pelo meu link: ${link}`;
   async function copy() { try { await navigator.clipboard.writeText(link); setCopied(true); window.setTimeout(() => setCopied(false), 2400); } catch { /* o campo abaixo permite copiar à mão */ } }
-  async function share() {
-    if (typeof navigator !== 'undefined' && typeof navigator.share === 'function') { try { await navigator.share({ title: 'Bolão Livre', text: message, url: link }); return; } catch (error) { if ((error as { name?: string }).name === 'AbortError') return; } }
-    void copy();
-  }
   return <div className="account-section referral-tab">
     <article className="referral-card">
       <small>Seu link de indicação</small>
@@ -73,7 +70,7 @@ export function ReferralTab({ pixMissing, onOpenData }: { pixMissing: boolean; o
       <div className="wallet-actions">
         <a className="button button-primary" href={`https://wa.me/?text=${encodeURIComponent(message)}`} target="_blank" rel="noreferrer">Enviar no WhatsApp</a>
         <button type="button" className="button button-secondary" onClick={() => void copy()}>{copied ? 'Link copiado!' : 'Copiar link'}</button>
-        <button type="button" className="button button-ghost" onClick={() => void share()}>Compartilhar…</button>
+        <ShareMenu small={false} label="Compartilhar…" title="Bolão Livre" text="Estou participando de bolões da Lotofácil, Mega-Sena e outras loterias pelo Bolão Livre. Entre pelo meu link:" url={link} />
       </div>
       <p className="muted">{data.cashbackPct > 0 ? `Quando quem entrou pelo seu link paga uma cota, você recebe ${String(data.cashbackPct).replace('.', ',')}% da taxa de administração dessa cota como crédito na sua carteira.` : 'Quem entrar pelo seu link fica ligado à sua conta. O cashback por indicação ainda não está ativo; quando o BL ligar, ele cai direto na sua carteira.'}</p>
       

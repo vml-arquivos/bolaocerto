@@ -23,3 +23,29 @@ describe('bolão sai da venda quando o concurso passa do horário limite', () =>
     expect(prisma.bolao.updateMany).not.toHaveBeenCalled();
   });
 });
+
+describe('bolão sem nenhuma cota vendida é encerrado e arquivado no prazo do sorteio', () => {
+  const { archiveEmptyFinishedPools, emptyFinishedWhere } = require('./pool-auto-close');
+  const now = new Date('2026-12-19T22:00:00Z');
+
+  it('filtro: só bolão sem venda, sem reserva aguardando Pix, fora de teste e com prazo vencido', () => {
+    const where = emptyFinishedWhere(now);
+    expect(where).toMatchObject({ arquivadoEm: null, teste: false, cotasVendidas: 0, status: { in: ['rascunho', 'aberto', 'fechado'] } });
+    expect(where.concurso).toEqual({ OR: [{ cutoffAt: { lte: now } }, { resultado: { isNot: null } }] });
+    expect(where.cotas).toEqual({ none: { status: { in: ['reservada', 'paga', 'registrada', 'apurada', 'premiada'] } } });
+  });
+
+  it('fecha, arquiva, repete o filtro na gravação e registra no histórico', async () => {
+    const prisma: any = { bolao: { findMany: jest.fn(async () => [{ id: 'v1', status: 'aberto' }]), updateMany: jest.fn(async () => ({ count: 1 })) } };
+    const audit: any = { record: jest.fn(async () => undefined) };
+    expect(await archiveEmptyFinishedPools(prisma, audit, now)).toEqual(['v1']);
+    expect(prisma.bolao.updateMany).toHaveBeenCalledWith({ where: { id: { in: ['v1'] }, ...emptyFinishedWhere(now) }, data: { status: 'fechado', arquivadoEm: now } });
+    expect(audit.record.mock.calls[0][1]).toMatchObject({ entidade: 'bolao', entidadeId: 'v1', evento: 'bolao.arquivado_automatico' });
+  });
+
+  it('sem bolão vazio vencido, não grava nada', async () => {
+    const prisma: any = { bolao: { findMany: jest.fn(async () => []), updateMany: jest.fn() } };
+    expect(await archiveEmptyFinishedPools(prisma, null, now)).toEqual([]);
+    expect(prisma.bolao.updateMany).not.toHaveBeenCalled();
+  });
+});

@@ -13,7 +13,6 @@ const MAX_DESTAQUES = 6;
 const SECTION_LABELS: Array<[keyof Secoes, string, string]> = [
   ['modalidades', 'Próximos sorteios', 'Faixa com a contagem regressiva de cada jogo.'],
   ['resultados', 'Últimos resultados', 'Números sorteados de cada jogo, com abas por modalidade.'],
-  ['sorteados', 'Bolões já sorteados', 'Seus bolões com o resultado e os acertos.'],
   ['encerrados', 'Vendas encerradas', 'Bolões que não vendem mais e aguardam o sorteio.'],
   ['concursos', 'Calendário de concursos', 'Lista dos próximos concursos com prêmio e data.'],
   ['numeros', 'Faixa de números', 'Resumo: concursos abertos, bolões com cotas.'],
