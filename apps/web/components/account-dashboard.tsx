@@ -80,6 +80,7 @@ function ShareCard({ share, onPaid }: { share: Share; onPaid: () => void }) {
       {pending && share.pagamento && <button type="button" className="button button-primary" onClick={() => setShowPayment((value) => !value)}>{showPayment ? 'Ocultar pagamento' : share.pagamento.metodo === 'boleto' ? 'Ver boleto / Pix' : 'Pagar com Pix'}</button>}
       {share.status === 'reservada' && !expired && !share.pagamento && <Link className="button button-primary" href={`/boloes/${share.bolaoId}`}>Pagar agora</Link>}
       <Link className="button button-secondary" href={`/boloes/${share.bolaoId}`}>Ver bolão</Link>
+      <ShareMenu small={false} label="Compartilhar bolão" title="Bolão no Bolão Livre" text="Estou participando deste bolão no Bolão Livre. Participe também:" url={`/boloes/${share.bolaoId}`} />
       {canCancelReservation && <button type="button" className="button button-danger" disabled={busy} onClick={cancelReservation}>{busy ? 'Cancelando…' : 'Cancelar compra'}</button>}
       {canAsk && <button type="button" className="button button-ghost" disabled={busy} onClick={() => setAsking((value) => !value)}>{asking ? 'Fechar' : 'Pedir cancelamento'}</button>}
       {share.comprovanteIndividualUrl && <a className="button button-secondary" href={share.comprovanteIndividualUrl} target="_blank" rel="noreferrer">Comprovante</a>}

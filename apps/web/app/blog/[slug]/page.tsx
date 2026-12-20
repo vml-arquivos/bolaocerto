@@ -1,5 +1,6 @@
 import type { Metadata } from 'next';
 import Link from 'next/link';
+import { ShareMenu } from '../../../components/share-menu';
 import { notFound } from 'next/navigation';
 import { SiteFooter, SiteHeader } from '../../../components/site-header';
 import { apiGet } from '../../../lib/api';
@@ -51,6 +52,7 @@ export default async function BlogPostPage({ params }: Props) {
         <h1>{post.titulo}</h1>
         {post.resumo && <p className="blog-lead">{post.resumo}</p>}
         <span className="blog-meta">{post.autor && <b>{post.autor}</b>}<time dateTime={post.publicadoEm ?? undefined}>{postDate(post.publicadoEm)}</time> · {readingMinutes(post.conteudo)} min de leitura</span>
+        <div className="blog-share"><ShareMenu small={false} label="Compartilhar artigo" title={post.titulo} text={post.resumo ? `${post.titulo} — ${post.resumo}` : post.titulo} url={`/blog/${post.slug}`} /></div>
       </header>
       {post.imagem && <figure className="shell blog-article-cover"><img src={post.imagem} alt={post.imagemAlt ?? ''} /></figure>}
       <div className="shell blog-article-body"><Markdown source={post.conteudo} /></div>

@@ -1,4 +1,5 @@
 'use client';
+import { ShareMenu } from './share-menu';
 
 import { useCallback, useEffect, useRef, useState } from 'react';
 import { api, authFetch, chip, dateTime, Notify, Panel } from './admin-ui';
@@ -187,7 +188,7 @@ export function BlogAdminView({ notify }: { notify: Notify }) {
       {!posts.length ? <div className="blog-empty"><strong>Nenhum post ainda.</strong><span>Toque em “Novo post” para escrever o primeiro.</span></div> : <div className="blog-admin-list">{posts.map((post) => <article key={post.id} className="blog-admin-item">
         {post.imagem ? <img src={post.imagem} alt="" /> : <span className="blog-cover-fallback" aria-hidden="true">BL</span>}
         <div><strong>{post.titulo}</strong><small>/blog/{post.slug} · {post.status === 'publicado' ? `publicado ${dateTime(post.publicadoEm)}` : `editado ${dateTime(post.atualizadoEm)}`}</small><span className={chip(post.status === 'publicado' ? 'liberado' : 'rascunho')}>{post.status === 'publicado' ? 'Publicado' : 'Rascunho'}</span></div>
-        <div className="admin-row-actions"><button className="admin-button admin-button-small admin-button-secondary" onClick={() => edit(post)}>Editar</button>{post.status === 'publicado' && <a className="admin-button admin-button-small" href={`/blog/${post.slug}`} target="_blank" rel="noreferrer">Ver</a>}<button className="admin-button admin-button-small admin-button-ghost admin-danger" disabled={busy === `del-${post.id}`} onClick={() => void remove(post)}>Excluir</button></div>
+        <div className="admin-row-actions"><button className="admin-button admin-button-small admin-button-secondary" onClick={() => edit(post)}>Editar</button>{post.status === 'publicado' && <a className="admin-button admin-button-small" href={`/blog/${post.slug}`} target="_blank" rel="noreferrer">Ver</a>}{post.status === 'publicado' && <ShareMenu variant="admin" title={post.titulo} text={post.resumo ? `${post.titulo} — ${post.resumo}` : post.titulo} url={`/blog/${post.slug}`} />}<button className="admin-button admin-button-small admin-button-ghost admin-danger" disabled={busy === `del-${post.id}`} onClick={() => void remove(post)}>Excluir</button></div>
       </article>)}</div>}
     </Panel>}
 

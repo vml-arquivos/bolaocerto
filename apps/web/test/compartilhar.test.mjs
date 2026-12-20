@@ -61,3 +61,13 @@ test('tela principal: bolão com sorteio vencido ou já sorteado não aparece', 
   assert.ok(!home.includes('/boloes/sorteados') && !home.includes('<DrawnPools'));
   assert.ok(home.includes('awaitingDraw(pool'));
 });
+
+test('compartilhar à vista: bolão aberto no painel, blog, grupo e minhas cotas', () => {
+  const pools = read('components/admin-views/pools-view.tsx');
+  assert.ok(pools.includes("item.status === 'aberto' && !item.arquivadoEm && <button"), 'botão à vista na linha do bolão aberto');
+  assert.ok(pools.includes("label: 'Compartilhar link de venda'"), 'continua também no Mais');
+  assert.ok(read('app/blog/[slug]/page.tsx').includes('<ShareMenu'));
+  assert.ok(read('app/grupos/[slug]/page.tsx').includes('<ShareMenu'));
+  assert.ok(read('components/admin-blog.tsx').includes('<ShareMenu'));
+  assert.ok(read('components/account-dashboard.tsx').includes('label="Compartilhar bolão"'));
+});

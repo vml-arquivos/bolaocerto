@@ -31,3 +31,4 @@
 .pool-share { display: flex; justify-content: flex-end; padding-top: 10px; }
 .pool-share .share-trigger { font-size: .82rem; }
 .share-pool-button { width: auto; }
+.blog-share, .group-share { margin-top: 14px; }

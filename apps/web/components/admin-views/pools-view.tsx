@@ -151,6 +151,7 @@ export function PoolsView({ ctx }: { ctx: AdminCtx }) {
             : item.status !== 'cancelado'
               ? <button type="button" className="admin-button admin-button-small" onClick={() => setAttachFor({ pool: poolForAttachments(item) })}>Registro</button>
               : null}
+        {item.status === 'aberto' && !item.arquivadoEm && <button type="button" className="admin-button admin-button-small share-trigger" onClick={() => setSharingPool(item)} title="Enviar o link de venda por WhatsApp, Instagram, e-mail e outros"><span aria-hidden="true">↗</span> Compartilhar</button>}
         <RowMenu items={[
           { label: 'Fechar bolão', hint: 'Encerra a venda agora', hidden: item.status !== 'aberto', onClick: () => { void execute(`/api/v1/admin/boloes/${item.id}/fechar`, { method: 'POST' }, 'Bolão fechado.'); } },
           { label: 'Reabrir venda', hint: 'Concurso ainda aberto', hidden: item.status !== 'fechado' || contestPassed(item), onClick: () => { void execute(`/api/v1/admin/boloes/${item.id}/reabrir`, { method: 'POST' }, 'Venda reaberta.'); } },
