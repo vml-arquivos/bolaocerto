@@ -1,5 +1,6 @@
 'use client';
 
+import { poolCode } from '../lib/pool-code';
 import { FormEvent, Fragment, ReactNode, useCallback, useEffect, useRef, useState } from 'react';
 import { concursoNo } from '../lib/contest';
 import { authenticatedFetch as authFetch } from '../lib/client-api';
@@ -74,7 +75,7 @@ const DEFAULT_ORDER: Partial<Record<Tab, string>> = { vendas: 'bolao', pagamento
 const ORDER_OPTIONS: Array<[string, string]> = [['bolao', 'Separado por bolão'], ['nome', 'Nome (A–Z)'], ['data', 'Data: mais recente primeiro'], ['data_asc', 'Data: mais antiga primeiro']];
 const POOL_FILTER_TABS: Tab[] = ['vendas', 'pagamentos', 'nao-pagos'];
 const AFFILIATE_FILTER_TABS: Tab[] = ['vendas', 'pagamentos', 'comissoes'];
-const poolName = (row: Rec) => `${modalityNames[String(row.modalidade)] ?? label(row.modalidade)} #${row.concurso}`;
+const poolName = (row: Rec) => `${row.bolaoId ? poolCode(row.bolaoId) + " · " : ""}${modalityNames[String(row.modalidade)] ?? label(row.modalidade)} #${row.concurso}`;
 const textOrder = (a: unknown, b: unknown) => String(a ?? '').localeCompare(String(b ?? ''), 'pt-BR', { sensitivity: 'base' });
 const when = (value: unknown) => (value ? new Date(String(value)).getTime() : 0);
 const monthKey = (value: unknown) => { if (!value) return ''; const date = new Date(String(value)); return `${date.getFullYear()}-${String(date.getMonth() + 1).padStart(2, '0')}`; };
@@ -239,7 +240,7 @@ export function ReportsView() {
       <label className="admin-field"><span>Até</span><input type="date" value={ate} onChange={(event) => setAte(event.target.value)} /></label>
       {tab === 'vendas' && <label className="admin-field"><span>Status da cota</span><select value={status} onChange={(event) => setStatus(event.target.value)}><option value="">Todos</option>{['reservada', 'paga', 'registrada', 'apurada', 'premiada', 'cancelada', 'estornada'].map((item) => <option key={item} value={item}>{label(item)}</option>)}</select></label>}
       <label className="admin-field"><span>Mês</span><select value={month} onChange={(event) => chooseMonth(event.target.value)}><option value="">Período livre</option>{lastMonths().map(([value, title]) => <option key={value} value={value}>{title}</option>)}</select></label>
-      {POOL_FILTER_TABS.includes(tab) && <label className="admin-field"><span>Bolão</span><select value={bolaoId} onChange={(event) => setBolaoId(event.target.value)}><option value="">Todos os bolões</option>{pools.map((pool) => <option key={pool.id} value={pool.id}>{modalityNames[pool.concurso?.modalidade] ?? pool.concurso?.modalidade} #{pool.concurso?.numeroConcurso}{pool.grupo?.nome ? ` · ${pool.grupo.nome}` : ''}</option>)}</select></label>}
+      {POOL_FILTER_TABS.includes(tab) && <label className="admin-field"><span>Bolão</span><select value={bolaoId} onChange={(event) => setBolaoId(event.target.value)}><option value="">Todos os bolões</option>{pools.map((pool) => <option key={pool.id} value={pool.id}>{poolCode(pool.id)} · {modalityNames[pool.concurso?.modalidade] ?? pool.concurso?.modalidade} #{pool.concurso?.numeroConcurso}{pool.grupo?.nome ? ` · ${pool.grupo.nome}` : ''}</option>)}</select></label>}
       {AFFILIATE_FILTER_TABS.includes(tab) && <label className="admin-field"><span>Afiliado</span><select value={afiliadoId} onChange={(event) => setAfiliadoId(event.target.value)}><option value="">Todos (e venda direta)</option>{affiliates.map((item) => <option key={item.id} value={item.id}>{item.usuario?.nome ?? item.codigoAfiliado}</option>)}</select></label>}
       {tab === 'boloes' && <label className="admin-field"><span>Situação do bolão</span><select value={poolStatus} onChange={(event) => setPoolStatus(event.target.value)}><option value="">Todos</option><option value="andamento">Em andamento (abertos)</option><option value="encerrados">Encerrados</option></select></label>}
       {tab !== 'resumo' && tab !== 'comissoes' && <label className="admin-field"><span>Ordem</span><select value={ordem} onChange={(event) => setOrdem(event.target.value)}>{ORDER_OPTIONS.filter(([value]) => value !== 'bolao' || POOL_FILTER_TABS.includes(tab) || tab === 'boloes').map(([value, title]) => <option key={value} value={value}>{title}</option>)}</select></label>}
@@ -317,7 +318,7 @@ export function ReportsView() {
     </Panel>}
 
     {!loading && tab === 'boloes' && <Panel title="Resultado por bolão" action={<ExportButtons path="/api/v1/admin/relatorios/boloes" id="controle-cotas" />}>
-      <Table minWidth={1100}><thead><tr><th>Bolão</th><th>Sorteio</th><th>Status</th><th>Cotas pagas</th><th>Aguardando</th><th>Canceladas</th><th>Receita</th><th>Ficha</th></tr></thead><tbody>{list.filter((pool) => !poolStatus || (poolStatus === 'andamento' ? ['rascunho', 'aberto'].includes(pool.status) : !['rascunho', 'aberto'].includes(pool.status))).map((pool) => <tr key={pool.id}><td><strong>{poolName(pool)}</strong><small>{pool.grupo} · {brl(pool.valorCota)}/cota</small></td><td className="td-date">{dateTime(pool.sorteio)}</td><td><span className="status-chip">{label(pool.status)}</span></td><td>{pool.cotasPagas}{pool.totalCotas ? ` / ${pool.totalCotas}` : ' (ilimitadas)'}</td><td>{pool.cotasAguardando}</td><td>{pool.cotasCanceladas}</td><td className="td-nowrap">{brl(pool.receita)}</td><td><ExportButtons path={`/api/v1/admin/relatorios/boloes/${pool.id}`} id={pool.id} /></td></tr>)}</tbody></Table>
+      <Table minWidth={1100}><thead><tr><th>Bolão</th><th>Sorteio</th><th>Status</th><th>Cotas pagas</th><th>Aguardando</th><th>Canceladas</th><th>Receita</th><th>Ficha</th></tr></thead><tbody>{list.filter((pool) => !poolStatus || (poolStatus === 'andamento' ? ['rascunho', 'aberto'].includes(pool.status) : !['rascunho', 'aberto'].includes(pool.status))).map((pool) => <tr key={pool.id}><td><a className="bl-pool-code" href={`/admin?view=controle&bolao=${pool.id}`}>{poolCode(pool.id)}</a><strong>{poolName(pool)}</strong><small>{pool.grupo} · {brl(pool.valorCota)}/cota</small></td><td className="td-date">{dateTime(pool.sorteio)}</td><td><span className="status-chip">{label(pool.status)}</span></td><td>{pool.cotasPagas}{pool.totalCotas ? ` / ${pool.totalCotas}` : ' (ilimitadas)'}</td><td>{pool.cotasAguardando}</td><td>{pool.cotasCanceladas}</td><td className="td-nowrap">{brl(pool.receita)}</td><td><ExportButtons path={`/api/v1/admin/relatorios/boloes/${pool.id}`} id={pool.id} /></td></tr>)}</tbody></Table>
       {!list.length && <Empty text="Nenhum bolão no período" />}
     </Panel>}
   </>;
@@ -419,7 +420,7 @@ export function ManualSaleForm({ onDone, notify }: { onDone: () => Promise<void>
   if (!open) return <button className="admin-button admin-button-primary" onClick={() => setOpen(true)}>Registrar venda de balcão</button>;
   return <Panel title="Venda de balcão" action={<button className="admin-button admin-button-small admin-button-ghost" onClick={() => setOpen(false)}>Fechar</button>}>
     <form onSubmit={submit} className="admin-form-grid" style={{ display: 'grid', gap: 12, gridTemplateColumns: 'repeat(auto-fit,minmax(220px,1fr))' }}>
-      <label className="admin-field"><span>Bolão aberto</span><select name="bolaoId" required>{pools.map((pool) => <option key={pool.id} value={pool.id}>{label(pool.concurso?.modalidade)} {concursoNo(pool.concurso?.numeroConcurso)} — {brl(pool.valorCota)}/cota</option>)}</select></label>
+      <label className="admin-field"><span>Bolão aberto</span><select name="bolaoId" required>{pools.map((pool) => <option key={pool.id} value={pool.id}>{poolCode(pool.id)} · {label(pool.concurso?.modalidade)} {concursoNo(pool.concurso?.numeroConcurso)} — {brl(pool.valorCota)}/cota</option>)}</select></label>
       <label className="admin-field"><span>Buscar participante (nome, CPF ou e-mail)</span><input value={search} onChange={(event) => setSearch(event.target.value)} placeholder="Digite ao menos 2 letras" /></label>
       <label className="admin-field"><span>Participante</span><select name="usuarioId" required>{users.map((user) => <option key={user.id} value={user.id}>{user.nome} — {user.email}</option>)}</select></label>
       <label className="admin-field"><span>Quantidade de cotas</span><input name="quantidade" type="number" min={1} defaultValue={1} required /></label>

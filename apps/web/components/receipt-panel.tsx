@@ -1,5 +1,6 @@
 'use client';
 
+import { poolCode } from '../lib/pool-code';
 import { useState } from 'react';
 import { money } from '../lib/domain';
 import { absoluteSiteUrl } from '../lib/share';
@@ -47,7 +48,7 @@ export function ReceiptPanel({ shareId }: { shareId: string }) {
     </div>
     {error && <div className="form-message form-error" style={{ marginTop: 8 }}>{error}</div>}
     {open && receipt && v && <div className="receipt-box">
-      <div className="receipt-head"><div><span className="overline">Recibo {receipt.numero}</span><strong>{receipt.bolao.modalidade} · concurso {receipt.bolao.concurso}</strong><small>Pago em {dt(receipt.pagamento.confirmadoEm)} · {receipt.pagamento.metodoNome}</small></div><div className="receipt-total"><small>Total pago</small><strong>{money(v.valorPago)}</strong></div></div>
+      <div className="receipt-head"><div><span className="overline">Recibo {receipt.numero}</span><strong>{receipt.bolao.modalidade} · concurso {receipt.bolao.concurso} · {poolCode(receipt.bolao.id)}</strong><small>Pago em {dt(receipt.pagamento.confirmadoEm)} · {receipt.pagamento.metodoNome}</small></div><div className="receipt-total"><small>Total pago</small><strong>{money(v.valorPago)}</strong></div></div>
       <div className="receipt-bar" aria-hidden="true"><i style={{ width: `${v.percentuais.apostas}%`, background: 'var(--primary)' }} /><i style={{ width: `${v.percentuais.afiliado}%`, background: 'var(--warning, #d9a400)' }} /><i style={{ width: `${v.percentuais.plataforma}%`, background: 'var(--success, #1a9d5a)' }} /></div>
       <table className="receipt-table"><tbody>
         <tr><td><span className="receipt-dot" style={{ background: 'var(--primary)' }} />Aplicado nas apostas<small>compra dos jogos do bolão na CAIXA</small></td><td>{v.percentuais.apostas}%</td><td className="td-nowrap">{money(v.aplicadoNasApostas)}</td></tr>

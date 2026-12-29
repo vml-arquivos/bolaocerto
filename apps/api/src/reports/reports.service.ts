@@ -1,3 +1,5 @@
+import { PROOF_TYPES } from '../attachments/proof';
+import { poolCode } from '../pools/pool-code';
 import { BadRequestException, Injectable, NotFoundException } from '@nestjs/common';
 import { Prisma, StatusComissao, StatusCota, StatusNotaFiscal, StatusPagamento, MetodoPagamento } from '@prisma/client';
 import { AuthUser } from '../auth/auth.utils';
@@ -24,7 +26,7 @@ const SALES_COLUMNS: Column[] = [
   { key: 'concurso', header: 'Concurso', type: 'int', width: 11 },
   { key: 'sorteio', header: 'Sorteio', type: 'date' },
   { key: 'grupo', header: 'Grupo' },
-  { key: 'bolao', header: 'Bolão (ID)', width: 12 },
+  { key: 'codigoBolao', header: 'Código BL', width: 29 }, { key: 'bolao', header: 'Bolão (ID)', width: 12 },
   { key: 'participante', header: 'Participante', width: 30 },
   { key: 'cpf', header: 'CPF', width: 16 },
   { key: 'email', header: 'E-mail', width: 30 },
@@ -54,7 +56,7 @@ const NOTE_LABEL: Record<string, string> = { aguardando: 'Aguardando', aguardand
 /** Colunas dos extratos (afiliado e cliente): curtas e diretas, prontas para imprimir. */
 const STATEMENT_COLUMNS: Column[] = [
   { key: 'criadoEm', header: 'Data', type: 'date' },
-  { key: 'bolao', header: 'Bolão', width: 28 },
+  { key: 'codigoBolao', header: 'Código BL', width: 29 }, { key: 'bolao', header: 'Bolão', width: 28 },
   { key: 'sorteio', header: 'Sorteio', type: 'date' },
   { key: 'participante', header: 'Cliente', width: 26 },
   { key: 'quantidade', header: 'Cotas', type: 'int', width: 8 },
@@ -124,7 +126,7 @@ export class ReportsService {
       concurso: share.bolao.concurso.numeroConcurso,
       sorteio: share.bolao.concurso.dataSorteio,
       grupo: share.bolao.grupo.nome,
-      bolao: share.bolaoId.slice(0, 8),
+      codigoBolao: poolCode(share.bolaoId), bolao: share.bolaoId.slice(0, 8),
       bolaoId: share.bolaoId,
       participante: share.titularNome,
       cpf: full ? formatCpf(share.titularCpf) : maskCpf(share.titularCpf),
@@ -180,7 +182,7 @@ export class ReportsService {
     if (query.metodo) out.push(`Forma: ${NAMES[query.metodo] ?? query.metodo}`);
     if (query.origem) out.push(`Origem: ${query.origem}`);
     if (query.statusNota) out.push(`Nota: ${query.statusNota}`);
-    if (query.bolaoId) out.push(`Bolão: ${query.bolaoId.slice(0, 8)}`);
+    if (query.bolaoId) out.push(`Bolão: ${poolCode(query.bolaoId)}`);
     if (query.afiliadoId) out.push(`Afiliado: ${query.afiliadoId.slice(0, 8)}`);
     return out;
   }
@@ -285,7 +287,7 @@ export class ReportsService {
       const waiting = qty([StatusCota.reservada]);
       const unlimited = pool.cotasIlimitadas || pool.totalCotas === null;
       return {
-        id: pool.id, status: pool.status, modalidade: pool.concurso.modalidade, concurso: pool.concurso.numeroConcurso, sorteio: pool.concurso.dataSorteio, grupo: pool.grupo.nome,
+        codigoBolao: poolCode(pool.id), id: pool.id, status: pool.status, modalidade: pool.concurso.modalidade, concurso: pool.concurso.numeroConcurso, sorteio: pool.concurso.dataSorteio, grupo: pool.grupo.nome,
         valorCota: Number(pool.valorCota), totalCotas: pool.totalCotas, cotasIlimitadas: pool.cotasIlimitadas,
         cotasPagas: paid, cotasAguardando: waiting, cotasCanceladas: qty([StatusCota.cancelada, StatusCota.estornada]),
         cotasLivres: unlimited ? null : Math.max((pool.totalCotas ?? 0) - paid - waiting, 0),
@@ -300,7 +302,7 @@ export class ReportsService {
     if (query.ordem) rows.splice(0, rows.length, ...sortReportRows(rows, query.ordem === 'nome' ? 'bolao' : query.ordem, 'grupo', 'sorteio'));
     if (!admin || !query.formato || query.formato === 'json') return rows;
     const columns: Column[] = [
-      { key: 'modalidade', header: 'Modalidade' }, { key: 'concurso', header: 'Concurso', type: 'int', width: 11 }, { key: 'sorteio', header: 'Sorteio', type: 'date' }, { key: 'grupo', header: 'Grupo', width: 22 },
+      { key: 'codigoBolao', header: 'Código BL', width: 29 }, { key: 'modalidade', header: 'Modalidade' }, { key: 'concurso', header: 'Concurso', type: 'int', width: 11 }, { key: 'sorteio', header: 'Sorteio', type: 'date' }, { key: 'grupo', header: 'Grupo', width: 22 },
       { key: 'status', header: 'Situação' }, { key: 'valorCota', header: 'Valor da cota', type: 'money' }, { key: 'totalCotas', header: 'Total de cotas', type: 'int', width: 12 },
       { key: 'cotasPagas', header: 'Cotas pagas', type: 'int', width: 12, sum: true }, { key: 'cotasAguardando', header: 'Aguardando pgto.', type: 'int', width: 14, sum: true }, { key: 'cotasCanceladas', header: 'Canceladas', type: 'int', width: 12, sum: true },
       { key: 'cotasLivres', header: 'Cotas livres', type: 'int', width: 12 }, { key: 'percentualVendido', header: '% vendido', width: 10 }, { key: 'participantes', header: 'Participantes', type: 'int', width: 13, sum: true },
@@ -317,7 +319,7 @@ export class ReportsService {
         { label: 'A receber', value: brl(rows.reduce((sum, row) => sum + Number(row.aReceber ?? 0), 0)) },
         { label: 'Receita paga', value: brl(rows.reduce((sum, row) => sum + Number(row.receita ?? 0), 0)) },
       ],
-      sections: [{ title: 'Bolões', columns: pick(columns, ['modalidade', 'concurso', 'sorteio', 'grupo', 'status', 'valorCota', 'totalCotas', 'cotasPagas', 'cotasAguardando', 'cotasLivres', 'percentualVendido', 'participantes', 'receita'], ['cotasPagas', 'cotasAguardando', 'participantes', 'receita']), rows: rows.map((row) => ({ ...row, percentualVendido: row.percentualVendido === null ? 'ilimitadas' : `${String(row.percentualVendido).replace('.', ',')}%`, cotasLivres: row.cotasLivres === null ? 'ilimitadas' : row.cotasLivres })) }],
+      sections: [{ title: 'Bolões', columns: pick(columns, ['codigoBolao', 'modalidade', 'concurso', 'sorteio', 'grupo', 'status', 'valorCota', 'totalCotas', 'cotasPagas', 'cotasAguardando', 'cotasLivres', 'percentualVendido', 'participantes', 'receita'], ['cotasPagas', 'cotasAguardando', 'participantes', 'receita']), rows: rows.map((row) => ({ ...row, percentualVendido: row.percentualVendido === null ? 'ilimitadas' : `${String(row.percentualVendido).replace('.', ',')}%`, cotasLivres: row.cotasLivres === null ? 'ilimitadas' : row.cotasLivres })) }],
     };
     const exportRows = rows.map((row) => ({ ...row, liberado: row.liberado === null ? null : row.liberado ? 'Sim' : 'Não', percentualVendido: row.percentualVendido === null ? 'ilimitadas' : `${String(row.percentualVendido).replace('.', ',')}%`, cotasLivres: row.cotasLivres === null ? 'ilimitadas' : row.cotasLivres }));
     return this.deliver(admin, 'boloes', query, 'controle-cotas-bolao-livre', [{ name: 'Bolões', columns, rows: exportRows }], pdf);
@@ -338,7 +340,7 @@ export class ReportsService {
         { label: 'Recebido (pago)', value: brl(paidRows.reduce((sum, row) => sum + Number(row.valorTotal ?? 0), 0)), hint: `${paidRows.length} pagamentos confirmados` },
         { label: 'Taxa da plataforma', value: brl(paidRows.reduce((sum, row) => sum + Number(row.taxaAdmin ?? 0), 0)) },
       ],
-      sections: [{ title: 'Vendas', columns: pick(SALES_COLUMNS, ['criadoEm', 'modalidade', 'concurso', 'participante', 'cpf', 'quantidade', 'valorTotal', 'statusCota', 'statusPagamento', 'metodo', 'pagoEm', 'taxaAdmin', 'afiliado'], ['quantidade', 'valorTotal', 'taxaAdmin']), rows }],
+      sections: [{ title: 'Vendas', columns: pick(SALES_COLUMNS, ['codigoBolao', 'criadoEm', 'modalidade', 'concurso', 'participante', 'cpf', 'quantidade', 'valorTotal', 'statusCota', 'statusPagamento', 'metodo', 'pagoEm', 'taxaAdmin', 'afiliado'], ['quantidade', 'valorTotal', 'taxaAdmin']), rows }],
     };
     const delivered = await this.deliver(admin, 'vendas', query, 'vendas-bolao-livre', [{ name: 'Vendas', columns: SALES_COLUMNS, rows }], pdf);
     return 'json' in delivered ? { colunas: SALES_COLUMNS, linhas: rows, total: rows.length } : delivered;
@@ -357,7 +359,7 @@ export class ReportsService {
     const orphans = await this.prisma.cota.findMany({ where: { status: { in: [StatusCota.cancelada, StatusCota.estornada] }, pagamento: { status: StatusPagamento.confirmado } }, include: SHARE_INCLUDE, orderBy: { criadoEm: 'desc' }, take: 500 });
     const rows = sortReportRows(shares.map((share) => this.shareRow(share, full)), query.ordem);
     const orphanRows = orphans.map((share) => ({ ...this.shareRow(share, full), situacao: 'Pago sem cota — estornar ao participante' }));
-    const columns: Column[] = [...SALES_COLUMNS.slice(0, 25)];
+    const columns: Column[] = [...SALES_COLUMNS.slice(0, 26)];
     const pdf: PdfSpec = {
       title: 'Relatório de cotas não pagas (inadimplência)',
       subtitle: 'Reservas aguardando pagamento ou vencidas, para cobrança. Pagamentos recebidos sem cota aparecem na segunda tabela e devem ser estornados.',
@@ -367,8 +369,8 @@ export class ReportsService {
         { label: 'Pagos sem cota (estornar)', value: String(orphanRows.length) },
       ],
       sections: [
-        { title: 'Aguardando pagamento / vencidas', columns: pick(SALES_COLUMNS, ['criadoEm', 'modalidade', 'concurso', 'participante', 'telefone', 'email', 'quantidade', 'valorTotal', 'statusCota', 'metodo', 'vencimento'], ['quantidade', 'valorTotal']), rows },
-        { title: 'Pagamentos recebidos sem cota (estornar ao participante)', columns: pick(SALES_COLUMNS, ['criadoEm', 'concurso', 'participante', 'telefone', 'email', 'valorTotal', 'metodo', 'pagoEm'], ['valorTotal']), rows: orphanRows, emptyText: 'Nenhum pagamento órfão. Tudo conciliado.' },
+        { title: 'Aguardando pagamento / vencidas', columns: pick(SALES_COLUMNS, ['codigoBolao', 'criadoEm', 'modalidade', 'concurso', 'participante', 'telefone', 'email', 'quantidade', 'valorTotal', 'statusCota', 'metodo', 'vencimento'], ['quantidade', 'valorTotal']), rows },
+        { title: 'Pagamentos recebidos sem cota (estornar ao participante)', columns: pick(SALES_COLUMNS, ['codigoBolao', 'criadoEm', 'concurso', 'participante', 'telefone', 'email', 'valorTotal', 'metodo', 'pagoEm'], ['valorTotal']), rows: orphanRows, emptyText: 'Nenhum pagamento órfão. Tudo conciliado.' },
       ],
     };
     const delivered = await this.deliver(admin, 'inadimplencia', query, 'nao-pagos-bolao-livre', [
@@ -380,15 +382,40 @@ export class ReportsService {
 
   /** Ficha completa do bolão: resumo, jogos e participantes. */
   async poolSheet(id: string, query: ReportQueryDto, admin: AuthUser) {
-    const pool = await this.prisma.bolao.findUnique({ where: { id }, include: { concurso: true, grupo: true, jogos: { orderBy: { ordem: 'asc' } } } });
+    const pool = await this.prisma.bolao.findUnique({ where: { id }, include: {
+      concurso: { include: { resultado: { select: { numerosSorteados: true, numerosSegundoSorteio: true } } } },
+      grupo: true, jogos: { orderBy: { ordem: 'asc' } },
+      anexos: { where: { removidoEm: null, cotaId: null, tipo: { in: [...PROOF_TYPES] } }, select: { visivelParticipantes: true } },
+    } });
     if (!pool) throw new NotFoundException('Bolão não encontrado.');
     const full = true; // painel exclusivo do administrador: CPF completo, sem máscara
-    const shares = await this.prisma.cota.findMany({ where: { bolaoId: id }, include: SHARE_INCLUDE, orderBy: [{ titularNome: 'asc' }, { criadoEm: 'asc' }] });
-    const rows = shares.map((share) => this.shareRow(share, full));
+    const shares = await this.prisma.cota.findMany({ where: { bolaoId: id }, include: {
+      ...SHARE_INCLUDE, pagamento: { include: { notaFiscal: { select: { status: true, numero: true } } } },
+    }, orderBy: [{ titularNome: 'asc' }, { criadoEm: 'asc' }] });
+    const rows = shares.map((share) => ({
+      ...this.shareRow(share, full), comprador: share.comprador.nome,
+      notaStatus: share.pagamento?.notaFiscal?.status ?? null,
+      notaNumero: share.pagamento?.notaFiscal?.numero ?? null,
+    }));
+    const code = poolCode(id);
+    const proofCount = pool.anexos?.length ?? 0;
+    const registered = Boolean(pool.registradoEm) || ['registrado', 'apurado'].includes(pool.status);
+    const sheetColumns: Column[] = [...SALES_COLUMNS, { key: 'comprador', header: 'Comprador', width: 30 },
+      { key: 'notaStatus', header: 'Situação fiscal', width: 20 }, { key: 'notaNumero', header: 'Nº NFS-e' }];
     const paid = shares.filter((share) => PAID_STATUSES.includes(share.status));
     const confirmed = shares.filter((share) => share.pagamento?.status === StatusPagamento.confirmado);
     const sum = (selector: (share: ShareFull) => number) => round2(confirmed.reduce((total, share) => total + selector(share), 0));
     const summary = {
+      quantidadeJogosPrevista: (pool.precificacao as Record<string, unknown> | null)?.jogosPrevistos ?? null,
+      dezenasPrevistas: (pool.precificacao as Record<string, unknown> | null)?.dezenasPrevistas ?? null,
+      codigoBolao: code, criadoEm: pool.criadoEm, corte: pool.concurso.cutoffAt,
+      inicio: pool.vendaInicioEm, fim: pool.vendaFimEm, registrado: registered, registradoEm: pool.registradoEm,
+      enviadoEm: pool.lotericaEnviadoEm, vistoEm: pool.lotericaVistoEm,
+      comprovantes: proofCount, comprovanteExterno: Boolean(pool.comprovanteUrl),
+      comprovantesVisiveis: pool.anexos?.filter((a) => a.visivelParticipantes).length ?? 0,
+      apuradoEm: pool.apuradoEm, premio: pool.premioTotal == null ? null : Number(pool.premioTotal),
+      resultado: pool.concurso.resultado ?? null, nomeEspecial: pool.concurso.nomeEspecial,
+      teste: pool.teste, arquivadoEm: pool.arquivadoEm, regras: pool.regrasVenda,
       modalidade: pool.concurso.modalidade,
       concurso: pool.concurso.numeroConcurso,
       sorteio: pool.concurso.dataSorteio,
@@ -413,6 +440,8 @@ export class ReportsService {
     if (gate.condicional) { try { interested = await this.prisma.bolaoInteresse.count({ where: { bolaoId: pool.id } }); } catch { /* informativo */ } }
     const text = (value: string | number | null | Date): string => (value instanceof Date ? formatDateBr(value) : value === null ? '—' : String(value));
     const summaryRows: Row[] = [
+      ['Código BL', code], ['ID do bolão', id], ['Registro', registered ? 'Confirmado' : 'Sem confirmação'],
+      ['Comprovantes anexados', proofCount], ['Limite do concurso', summary.corte ?? null],
       ['Modalidade', summary.modalidade], ['Concurso', summary.concurso], ['Data do sorteio', formatDateBr(summary.sorteio)], ['Grupo', summary.grupo], ['Situação do bolão', summary.status],
       ['Valor da cota', brl(summary.valorCota)], ['Taxa de administração', `${summary.taxaAdministracaoPct}%`], ['Total de cotas', unlimited ? 'ilimitadas' : summary.totalCotas],
       ['Cotas pagas', summary.cotasPagas], ['Cotas aguardando pagamento', summary.cotasAguardando], ['Cotas livres', free === null ? 'ilimitadas' : free], ['% vendido', soldPct === null ? '—' : `${soldPct}%`],
@@ -420,11 +449,13 @@ export class ReportsService {
       ['Taxa de administração (plataforma)', brl(summary.taxaAdministracao)], ['Comissões de afiliados', brl(summary.comissoes)], ['Fica com a plataforma', brl(round2(summary.taxaAdministracao - summary.comissoes))],
       ...(gate.condicional ? [['Gatilho de liberação (prêmio)', brl(gate.gatilho ?? 0)], ['Prêmio estimado atual', gate.premioAtual === null ? '—' : brl(gate.premioAtual)], ['Cotas liberadas?', gate.liberado ? 'Sim' : 'Não'], ['Pessoas que pediram aviso (avise-me)', interested]] : []),
     ].map(([campo, valor]) => ({ campo: String(campo), valor: text(valor as string | number) }));
-    const games = pool.jogos.map((game) => ({ ordem: game.ordem, dezenas: game.numeros.map((n) => String(n).padStart(2, '0')).join(' '), quantidade: game.quantidadeDezenas, custo: Number(game.custo) }));
+    const gameList = pool.jogos.length ? pool.jogos : pool.numerosApostados?.length
+      ? [{ ordem: 1, numeros: pool.numerosApostados, quantidadeDezenas: pool.numerosApostados.length, custo: null }] : [];
+    const games = gameList.map((game) => ({ codigoBolao: code, ordem: game.ordem, dezenas: game.numeros.map((n) => String(n).padStart(2, '0')).join(' '), quantidade: game.numeros.length, custo: game.custo == null ? null : Number(game.custo) }));
     const totalCotas = unlimited ? 'ilimitadas' : String(pool.totalCotas);
     const pdf: PdfSpec = {
-      title: `Ficha do bolão — ${pool.concurso.modalidade} concurso ${pool.concurso.numeroConcurso}`,
-      subtitle: `Grupo ${pool.grupo.nome} · situação: ${pool.status} · cota de ${brl(Number(pool.valorCota))} · taxa de administração ${Number(pool.taxaAdministracaoPct)}%`,
+      title: `Ficha do bolão ${code} — ${pool.concurso.modalidade} concurso ${pool.concurso.numeroConcurso}`,
+      subtitle: `${registered ? 'Registro confirmado' : 'Registro sem confirmação'} · Grupo ${pool.grupo.nome} · situação: ${pool.status} · cota de ${brl(Number(pool.valorCota))} · taxa de administração ${Number(pool.taxaAdministracaoPct)}%`,
       kpis: [
         { label: 'Cotas pagas', value: String(summary.cotasPagas), hint: `de ${totalCotas}` },
         { label: 'Aguardando pagamento', value: String(summary.cotasAguardando) },
@@ -433,16 +464,17 @@ export class ReportsService {
         { label: 'Fica com a plataforma', value: brl(round2(summary.taxaAdministracao - summary.comissoes)), hint: `taxa ${brl(summary.taxaAdministracao)} - comissões ${brl(summary.comissoes)}` },
       ],
       sections: [
-        { title: 'Participantes: quem comprou, quantas cotas e quem pagou', columns: pick(SALES_COLUMNS, ['participante', 'cpf', 'telefone', 'quantidade', 'valorTotal', 'statusCota', 'statusPagamento', 'metodo', 'pagoEm', 'afiliado'], ['quantidade', 'valorTotal']), rows },
-        { title: 'Jogos do bolão', columns: [{ key: 'ordem', header: 'Jogo', type: 'int', width: 6 }, { key: 'dezenas', header: 'Dezenas', width: 60 }, { key: 'quantidade', header: 'Qtd. dezenas', type: 'int', width: 10 }, { key: 'custo', header: 'Custo', type: 'money', width: 12, sum: true }], rows: games },
+        { title: 'Participantes e pagamentos · ' + code, columns: pick(sheetColumns, ['comprador', 'participante', 'cpf', 'telefone', 'quantidade', 'valorTotal', 'statusCota', 'statusPagamento', 'metodo', 'pagoEm', 'afiliado']), rows, totals: false },
+        { title: 'Prestação de contas · ' + code, columns: [{ key: 'campo', header: 'Indicador', width: 36 }, { key: 'valor', header: 'Valor', width: 54 }], rows: summaryRows },
+        { title: 'Jogos do bolão · ' + code, columns: [{ key: 'ordem', header: 'Jogo', type: 'int', width: 6 }, { key: 'dezenas', header: 'Dezenas', width: 60 }, { key: 'quantidade', header: 'Qtd. dezenas', type: 'int', width: 10 }, { key: 'custo', header: 'Custo', type: 'money', width: 12, sum: true }], rows: games },
       ],
     };
-    const delivered = await this.deliver(admin, 'bolao', query, `bolao-${pool.concurso.modalidade}-${pool.concurso.numeroConcurso}-${id.slice(0, 8)}`, [
-      { name: 'Participantes', columns: SALES_COLUMNS, rows },
+    const delivered = await this.deliver(admin, 'bolao', query, `bolao-${pool.concurso.modalidade}-${pool.concurso.numeroConcurso}-${code}`, [
+      { name: 'Participantes', columns: sheetColumns, rows },
       { name: 'Resumo', columns: [{ key: 'campo', header: 'Indicador', width: 28 }, { key: 'valor', header: 'Valor', width: 30 }], rows: summaryRows },
-      { name: 'Jogos', columns: [{ key: 'ordem', header: 'Jogo', type: 'int', width: 8 }, { key: 'dezenas', header: 'Dezenas', width: 50 }, { key: 'quantidade', header: 'Qtd. dezenas', type: 'int' }, { key: 'custo', header: 'Custo', type: 'money' }], rows: games },
+      { name: 'Jogos', columns: [{ key: 'codigoBolao', header: 'Código BL', width: 29 }, { key: 'ordem', header: 'Jogo', type: 'int', width: 8 }, { key: 'dezenas', header: 'Dezenas', width: 50 }, { key: 'quantidade', header: 'Qtd. dezenas', type: 'int' }, { key: 'custo', header: 'Custo', type: 'money' }], rows: games },
     ], pdf);
-    return 'json' in delivered ? { resumo: { ...summary, cotasLivres: free, percentualVendido: soldPct }, liberacao: { ...gate, interessados: interested }, jogos: games, colunas: SALES_COLUMNS, linhas: rows } : delivered;
+    return 'json' in delivered ? { resumo: { ...summary, cotasLivres: free, percentualVendido: soldPct }, liberacao: { ...gate, interessados: interested }, jogos: games, colunas: sheetColumns, linhas: rows } : delivered;
   }
 
   /** Comissões por afiliado, com pendente/paga/cancelada. */
@@ -506,7 +538,7 @@ export class ReportsService {
         email: item.cota.comprador.email,
         modalidade: item.cota.bolao.concurso.modalidade,
         concurso: item.cota.bolao.concurso.numeroConcurso,
-        bolao: item.cota.bolaoId.slice(0, 8),
+        codigoBolao: poolCode(item.cota.bolaoId), bolao: item.cota.bolaoId.slice(0, 8),
         bolaoId: item.cota.bolaoId,
         valorCota: Number(item.cota.bolao.valorCota),
         grupo: item.cota.bolao.grupo?.nome ?? null,
@@ -534,7 +566,7 @@ export class ReportsService {
     const columns: Column[] = [
       { key: 'criadoEm', header: 'Criado em', type: 'date' }, { key: 'confirmadoEm', header: 'Confirmado em', type: 'date' },
       { key: 'participante', header: 'Participante', width: 30 }, { key: 'cpf', header: 'CPF', width: 16 }, { key: 'email', header: 'E-mail', width: 30 },
-      { key: 'modalidade', header: 'Modalidade' }, { key: 'concurso', header: 'Concurso', type: 'int', width: 11 }, { key: 'bolao', header: 'Bolão (ID)', width: 12 }, { key: 'quantidade', header: 'Qtd. cotas', type: 'int', width: 10 },
+      { key: 'modalidade', header: 'Modalidade' }, { key: 'concurso', header: 'Concurso', type: 'int', width: 11 }, { key: 'codigoBolao', header: 'Código BL', width: 29 }, { key: 'bolao', header: 'Bolão (ID)', width: 12 }, { key: 'quantidade', header: 'Qtd. cotas', type: 'int', width: 10 },
       { key: 'metodo', header: 'Forma' }, { key: 'provedor', header: 'Provedor' }, { key: 'cobranca', header: 'ID da cobrança', width: 28 }, { key: 'origem', header: 'Origem' }, { key: 'formaBaixa', header: 'Forma da baixa manual' },
       { key: 'status', header: 'Pagamento' }, { key: 'statusCota', header: 'Cota' },
       { key: 'valorBruto', header: 'Valor bruto', type: 'money' }, { key: 'custoBilhete', header: 'Custo dos jogos', type: 'money' }, { key: 'taxaAdmin', header: 'Taxa de administração', type: 'money' },
@@ -553,7 +585,7 @@ export class ReportsService {
         { label: 'Taxa de administração', value: brl(sumOf(confirmedRows, 'taxaAdmin')) },
         { label: 'Resultado da plataforma', value: brl(sumOf(confirmedRows, 'resultadoPlataforma')), hint: 'taxa menos comissões' },
       ],
-      sections: [{ title: 'Pagamentos', columns: pick(columns, ['confirmadoEm', 'participante', 'modalidade', 'concurso', 'metodo', 'status', 'valorBruto', 'custoBilhete', 'taxaAdmin', 'comissao', 'resultadoPlataforma', 'notaFiscal'], ['valorBruto', 'custoBilhete', 'taxaAdmin', 'comissao', 'resultadoPlataforma']), rows }],
+      sections: [{ title: 'Pagamentos', columns: pick(columns, ['codigoBolao', 'confirmadoEm', 'participante', 'modalidade', 'concurso', 'metodo', 'status', 'valorBruto', 'custoBilhete', 'taxaAdmin', 'comissao', 'resultadoPlataforma', 'notaFiscal'], ['valorBruto', 'custoBilhete', 'taxaAdmin', 'comissao', 'resultadoPlataforma']), rows }],
     };
     const delivered = await this.deliver(admin, 'pagamentos', query, 'pagamentos-bolao-livre', [{ name: 'Pagamentos', columns, rows }], pdf);
     return 'json' in delivered ? { colunas: columns, linhas: rows, total: rows.length } : delivered;
@@ -574,7 +606,7 @@ export class ReportsService {
       return {
         criadoEm: note.criadoEm, emitidaEm: note.emitidaEm, status: note.status, origem: note.origem, numero: note.numero,
         participante: note.pagamento.cota.titularNome, cpf: full ? formatCpf(note.pagamento.cota.titularCpf) : maskCpf(note.pagamento.cota.titularCpf), email: note.pagamento.cota.comprador.email,
-        modalidade: note.pagamento.cota.bolao.concurso.modalidade, concurso: note.pagamento.cota.bolao.concurso.numeroConcurso,
+        codigoBolao: poolCode(note.pagamento.cota.bolaoId), bolaoId: note.pagamento.cota.bolaoId, modalidade: note.pagamento.cota.bolao.concurso.modalidade, concurso: note.pagamento.cota.bolao.concurso.numeroConcurso,
         valorNota: Number(note.valor), issPct: note.issPct ? Number(note.issPct) : null, issEstimado: iss, taxaAdmin: Number(note.pagamento.valorTaxaAdmin),
         cobranca: note.pagamento.pspTransactionId, notaId: note.provedorId, pdf: note.pdfUrl, erro: note.erro, observacao: note.observacao,
       };
@@ -583,7 +615,7 @@ export class ReportsService {
     rows.splice(0, rows.length, ...sortReportRows(rows, query.ordem ?? 'data_asc'));
     const columns: Column[] = [
       { key: 'criadoEm', header: 'Solicitada em', type: 'date' }, { key: 'emitidaEm', header: 'Emitida em', type: 'date' }, { key: 'status', header: 'Situação' }, { key: 'origem', header: 'Origem' }, { key: 'numero', header: 'Nº da nota', width: 14 },
-      { key: 'participante', header: 'Tomador', width: 30 }, { key: 'cpf', header: 'CPF', width: 16 }, { key: 'email', header: 'E-mail', width: 30 },
+      { key: 'codigoBolao', header: 'Código BL', width: 29 }, { key: 'participante', header: 'Tomador', width: 30 }, { key: 'cpf', header: 'CPF', width: 16 }, { key: 'email', header: 'E-mail', width: 30 },
       { key: 'modalidade', header: 'Modalidade' }, { key: 'concurso', header: 'Concurso', type: 'int', width: 11 },
       { key: 'valorNota', header: 'Valor da nota', type: 'money' }, { key: 'issPct', header: 'ISS %', width: 8 }, { key: 'issEstimado', header: 'ISS estimado', type: 'money' }, { key: 'taxaAdmin', header: 'Taxa de administração do pagamento', type: 'money', width: 22 },
       { key: 'cobranca', header: 'ID da cobrança', width: 28 }, { key: 'notaId', header: 'ID da nota (Cora)', width: 28 }, { key: 'pdf', header: 'PDF', width: 40 }, { key: 'erro', header: 'Erro', width: 40 }, { key: 'observacao', header: 'Observação', width: 30 },
@@ -598,7 +630,7 @@ export class ReportsService {
         { label: 'ISS estimado', value: brl(rows.reduce((sum, row) => sum + Number(row.issEstimado ?? 0), 0)) },
         { label: 'Pagamentos sem nota', value: String(pendingCount) },
       ],
-      sections: [{ title: 'Notas fiscais', columns: pick(columns, ['criadoEm', 'emitidaEm', 'status', 'numero', 'participante', 'modalidade', 'concurso', 'valorNota', 'issEstimado'], ['valorNota', 'issEstimado']), rows }],
+      sections: [{ title: 'Notas fiscais', columns: pick(columns, ['codigoBolao', 'criadoEm', 'emitidaEm', 'status', 'numero', 'participante', 'modalidade', 'concurso', 'valorNota', 'issEstimado'], ['valorNota', 'issEstimado']), rows }],
     };
     const delivered = await this.deliver(admin, 'notas-fiscais', query, 'notas-fiscais-bolao-livre', [{ name: 'Notas fiscais', columns, rows }], pdf);
     return 'json' in delivered ? { colunas: columns, linhas: rows, total: rows.length, pagamentosSemNota: pendingCount } : delivered;
@@ -623,7 +655,7 @@ export class ReportsService {
     const note = payment?.notaFiscal ?? null;
     return {
       criadoEm: share.criadoEm,
-      bolao: `${MODALIDADE[contest.modalidade] ?? contest.modalidade}${contest.nomeEspecial ? ` · ${contest.nomeEspecial}` : ''}${contest.numeroConcurso > 0 ? ` ${contest.numeroConcurso}` : ''}`,
+      codigoBolao: poolCode(share.bolaoId), bolao: `${MODALIDADE[contest.modalidade] ?? contest.modalidade}${contest.nomeEspecial ? ` · ${contest.nomeEspecial}` : ''}${contest.numeroConcurso > 0 ? ` ${contest.numeroConcurso}` : ''}`,
       sorteio: contest.dataSorteio,
       participante: buyerName,
       quantidade: share.quantidade,
@@ -672,7 +704,7 @@ export class ReportsService {
         { label: 'A receber', value: brl(resumo.comissaoAPagar) },
         { label: 'Já recebido', value: brl(resumo.comissaoPaga) },
       ],
-      sections: [{ title: 'Vendas', columns: pick(columns, ['criadoEm', 'bolao', 'participante', 'quantidade', 'valorTotal', 'situacao', 'pagoEm', 'comissao', 'statusComissao'], ['quantidade', 'valorTotal', 'comissao']), rows, emptyText: 'Nenhuma venda no período.' }],
+      sections: [{ title: 'Vendas', columns: pick(columns, ['criadoEm', 'codigoBolao', 'bolao', 'participante', 'quantidade', 'valorTotal', 'situacao', 'pagoEm', 'comissao', 'statusComissao'], ['quantidade', 'valorTotal', 'comissao']), rows, emptyText: 'Nenhuma venda no período.' }],
       ...(ownPanel ? { footerNote: 'Documento gerado pela plataforma Bolão Livre para o afiliado. Os compradores aparecem só com o primeiro nome.' } : {}),
     };
     const base = `extrato-afiliado-${affiliate.codigoAfiliado.toLowerCase()}`;
@@ -711,7 +743,7 @@ export class ReportsService {
         { label: 'Aguardando pagamento', value: String(resumo.aguardando) },
         { label: 'Notas emitidas', value: String(resumo.notasEmitidas) },
       ],
-      sections: [{ title: 'Compras', columns: pick(columns, ['criadoEm', 'bolao', 'sorteio', 'quantidade', 'valorTotal', 'situacao', 'pagoEm', 'nota', 'afiliado'], ['quantidade', 'valorTotal']), rows, emptyText: 'Nenhuma compra no período.' }],
+      sections: [{ title: 'Compras', columns: pick(columns, ['criadoEm', 'codigoBolao', 'bolao', 'sorteio', 'quantidade', 'valorTotal', 'situacao', 'pagoEm', 'nota', 'afiliado'], ['quantidade', 'valorTotal']), rows, emptyText: 'Nenhuma compra no período.' }],
     };
     const slug = client.nome.normalize('NFD').replace(/[\u0300-\u036f]/g, '').toLowerCase().replace(/[^a-z0-9]+/g, '-').replace(/^-|-$/g, '').slice(0, 40) || 'cliente';
     const delivered = await this.deliver(admin, 'extrato-cliente', query, `extrato-cliente-${slug}`, [{ name: 'Compras', columns, rows }], pdf);

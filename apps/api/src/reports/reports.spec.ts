@@ -148,3 +148,43 @@ describe('Ordem dos relatórios', () => {
     expect(names(sortReportRows(rows, undefined))).toEqual(names(rows));
   });
 });
+
+describe('Ficha individual por código BL', () => {
+  const base = share();
+  const pool = {
+    ...base.bolao, id: base.bolaoId, status: 'aberto', totalCotas: 10, taxaAdministracaoPct: 20,
+    jogos: [{ ordem: 1, numeros: [1, 2, 3, 4, 5, 6], custo: 6 }],
+    anexos: [{ visivelParticipantes: true }], premioMinimoLiberacao: null,
+  };
+  const sale = share({
+    comprador: { ...base.comprador, nome: 'Comprador A' },
+    pagamento: { ...base.pagamento, notaFiscal: { status: 'erro', numero: null } },
+  });
+  function setup(data: Record<string, unknown> = pool) {
+    const { prisma, audit } = service([sale, share({ status: StatusCota.cancelada, pagamento: null, comissao: null })]);
+    return new ReportsService({ ...prisma, bolao: { findUnique: jest.fn().mockResolvedValue(data) } } as never, audit as never);
+  }
+  it('separa comprador e titular e não inclui a cota cancelada no total pago', async () => {
+    const result = await setup().poolSheet(pool.id, {}, admin);
+    expect(result).toMatchObject({
+      resumo: { codigoBolao: 'BL-AAAAAAAA-BBBB', cotasPagas: 2, cotasLivres: 8, receitaBruta: 50, comprovantesVisiveis: 1 },
+      jogos: [{ ordem: 1, dezenas: '01 02 03 04 05 06' }],
+    });
+    if ('linhas' in result) expect(result.linhas[0]).toMatchObject({ comprador: 'Comprador A', participante: 'Maria Souza', notaStatus: 'erro' });
+  });
+  it('preserva o jogo antigo e aceita uma ficha sem números', async () => {
+    for (const numeros of [[1, 2, 3, 4, 5, 6], []]) {
+      const result = await setup({ ...pool, jogos: [], numerosApostados: numeros }).poolSheet(pool.id, {}, admin);
+      expect('jogos' in result && result.jogos.length).toBe(numeros.length ? 1 : 0);
+    }
+  });
+  it('gera a prestação de contas com o código BL nos três formatos', async () => {
+    for (const formato of ['csv', 'xlsx', 'pdf'] as const) {
+      const file = await setup().poolSheet(pool.id, { formato }, admin);
+      if (!('buffer' in file)) throw new Error('Faltou arquivo');
+      expect(file.filename).toContain('BL-AAAAAAAA-BBBB');
+      expect(file.buffer.length).toBeGreaterThan(100);
+      if (formato === 'csv') expect(file.buffer.toString('utf8')).toContain('BL-AAAAAAAA-BBBB');
+    }
+  });
+});

@@ -1,6 +1,9 @@
 'use client';
 
-import { FormEvent, useCallback, useEffect, useState } from 'react';
+import { PoolOverview } from './pool-overview';
+import { matchesSheet } from '../lib/pool-sheet';
+import { poolCode } from '../lib/pool-code';
+import { FormEvent, useCallback, useEffect, useRef, useState } from 'react';
 import { ShareMenu } from './share-menu';
 import { api, brl, chip, dateOnly, dateTime, Empty, ExportBar, Kpi, label, modalityNames, Notify, Panel, Progress, Rec, ReleaseBadge, Table } from './admin-ui';
 import { AttachmentsPanel } from './admin-attachments';
@@ -272,9 +275,17 @@ export function ClientFicha({ id, onClose, onChanged, notify, onEdit }: { id: st
 const FILTERS: Array<[string, string]> = [['todos', 'Todas'], ['pagas', 'Pagas'], ['aguardando', 'Aguardando pagamento'], ['canceladas', 'Canceladas']];
 
 export function PoolControlView({ notify }: { notify: Notify }) {
+  const [term, setTerm] = useState('');
+  const requested = useSearchParams().get('bolao');
   const [pools, setPools] = useState<Rec[]>([]);
   const [loading, setLoading] = useState(true);
   const [selected, setSelected] = useState<string | null>(null);
+
+  const closePool = useCallback(() => setSelected(null), []);
+  useEffect(() => {
+    if (requested && /^[a-f0-9]{8}-(?:[a-f0-9]{4}-){3}[a-f0-9]{12}$/i.test(requested)) setSelected(requested);
+  }, [requested]);
+  const visible = pools.filter(pool => matchesSheet(term, [pool.id, poolCode(pool.id), pool.grupo, pool.concurso, modalityNames[pool.modalidade], pool.modalidade]));
 
   const load = useCallback(async () => {
     setLoading(true);
@@ -288,7 +299,7 @@ export function PoolControlView({ notify }: { notify: Notify }) {
 
   return <>
     <div className="admin-page-heading"><div><h1>Acompanhar bolão</h1></div></div>
-    {selected && <PoolDetail key={selected} id={selected} onClose={() => setSelected(null)} onChanged={() => void load()} notify={notify} />}
+    {selected && <PoolDetail key={selected} id={selected} onClose={closePool} onChanged={() => void load()} notify={notify} />}
     <div className="admin-kpi-grid admin-kpi-grid-four">
       <Kpi label="Bolões" value={pools.length} tone="blue" />
       <Kpi label="Cotas pagas" value={totals.pagas} hint={`${totals.aguardando} aguardando pagamento`} tone="green" />
@@ -297,14 +308,20 @@ export function PoolControlView({ notify }: { notify: Notify }) {
     </div>
     <Panel title="Bolões e ocupação das cotas" action={<ExportBar path="/api/v1/admin/relatorios/boloes" id="controle-cotas" onError={(text) => notify('error', text)} />}>
       {loading && <div className="admin-spinner" aria-label="Carregando" />}
-      <Table minWidth={1200}><thead><tr><th>Bolão</th><th>Sorteio</th><th>Situação</th><th>Ocupação</th><th>Pagas</th><th>Aguardando</th><th>Livres</th><th>Participantes</th><th>A receber</th><th>Receita</th><th></th></tr></thead><tbody>{pools.map((pool) => <tr key={pool.id}><td><strong>{modalityNames[pool.modalidade] ?? pool.modalidade} #{pool.concurso}</strong><small>{pool.grupo} · {brl(pool.valorCota)}/cota</small></td><td className="td-date">{dateTime(pool.sorteio)}</td><td><span className={chip(pool.status)}>{label(pool.status)}</span> <ReleaseBadge release={pool.gatilhoLiberacao === null ? null : { condicional: true, liberado: pool.liberado, gatilho: pool.gatilhoLiberacao }} /></td><td style={{ minWidth: 130 }}>{pool.percentualVendido === null ? 'Ilimitadas' : <><Progress value={pool.percentualVendido} tone={pool.percentualVendido >= 100 ? 'green' : 'blue'} /><small>{pool.percentualVendido}% de {pool.totalCotas}</small></>}</td><td><strong>{pool.cotasPagas}</strong></td><td>{pool.cotasAguardando}</td><td>{pool.cotasLivres === null ? '∞' : pool.cotasLivres}</td><td>{pool.participantes}</td><td className="td-nowrap">{brl(pool.aReceber)}</td><td><strong>{brl(pool.receita)}</strong></td><td><button className="admin-button admin-button-small" onClick={() => setSelected(pool.id)}>Abrir</button></td></tr>)}</tbody></Table>
-      {!loading && !pools.length && <Empty text="Nenhum bolão cadastrado" />}
+      <label className="admin-field"><span>Localizar bolão por código BL, modalidade, concurso ou grupo</span>
+        <input type="search" placeholder="Ex. BL-3F7C7BD7-E6A8" value={term} onChange={e => setTerm(e.target.value)} />
+      </label>
+      <small aria-live="polite">{visible.length} de {pools.length} bolões carregados · A busca filtra a tabela. Indicadores e arquivos incluem a lista geral.</small>
+      <Table minWidth={1200}><thead><tr><th>Bolão</th><th>Sorteio</th><th>Situação</th><th>Ocupação</th><th>Pagas</th><th>Aguardando</th><th>Livres</th><th>Participantes</th><th>A receber</th><th>Receita</th><th></th></tr></thead><tbody>{visible.map((pool) => <tr key={pool.id}><td><span className="bl-pool-code">{poolCode(pool.id)}</span><strong>{modalityNames[pool.modalidade] ?? pool.modalidade} #{pool.concurso}</strong><small>{pool.grupo} · {brl(pool.valorCota)}/cota</small></td><td className="td-date">{dateTime(pool.sorteio)}</td><td><span className={chip(pool.status)}>{label(pool.status)}</span> <ReleaseBadge release={pool.gatilhoLiberacao === null ? null : { condicional: true, liberado: pool.liberado, gatilho: pool.gatilhoLiberacao }} /></td><td style={{ minWidth: 130 }}>{pool.percentualVendido === null ? 'Ilimitadas' : <><Progress value={pool.percentualVendido} tone={pool.percentualVendido >= 100 ? 'green' : 'blue'} /><small>{pool.percentualVendido}% de {pool.totalCotas}</small></>}</td><td><strong>{pool.cotasPagas}</strong></td><td>{pool.cotasAguardando}</td><td>{pool.cotasLivres === null ? '∞' : pool.cotasLivres}</td><td>{pool.participantes}</td><td className="td-nowrap">{brl(pool.aReceber)}</td><td><strong>{brl(pool.receita)}</strong></td><td><button className="admin-button admin-button-small" onClick={() => setSelected(pool.id)}>Abrir</button></td></tr>)}</tbody></Table>
+      {!loading && !visible.length && <Empty text={term ? "Nenhum bolão encontrado com esta busca" : "Nenhum bolão cadastrado"} />}
     </Panel>
   </>;
 }
 
-function PoolDetail({ id, onClose, onChanged, notify }: { id: string; onClose: () => void; onChanged: () => void; notify: Notify }) {
+export function PoolDetail({ id, onClose, onChanged, notify, onRegister }: { onRegister?: () => void; id: string; onClose: () => void; onChanged: () => void; notify: Notify }) {
   const [data, setData] = useState<Rec | null>(null);
+  const attachmentCount = useRef<number | null>(null);
+  const [person, setPerson] = useState('');
   const [filter, setFilter] = useState('todos');
   const [busy, setBusy] = useState(false);
 
@@ -313,6 +330,12 @@ function PoolDetail({ id, onClose, onChanged, notify }: { id: string; onClose: (
     catch (failure) { notify('error', failure instanceof Error ? failure.message : 'Não foi possível abrir o bolão.'); onClose(); }
   }, [id, notify, onClose]);
   useEffect(() => { void load(); }, [load]);
+
+  const refreshProof = useCallback((count: number) => {
+    const before = attachmentCount.current;
+    attachmentCount.current = count;
+    if (before !== null && before !== count) void load();
+  }, [load]);
 
   async function release() {
     if (!window.confirm('Liberar as cotas deste bolão agora, mesmo sem o prêmio ter atingido o gatilho?')) return;
@@ -324,12 +347,19 @@ function PoolDetail({ id, onClose, onChanged, notify }: { id: string; onClose: (
   if (!data) return <AdminDrawer size="page" title="Abrindo bolão…" onClose={onClose}><div className="admin-spinner" aria-label="Carregando" /></AdminDrawer>;
   const summary = data.resumo ?? {}; const gate = data.liberacao ?? {};
   const rows: Rec[] = (data.linhas ?? []).filter((row: Rec) => {
+    if (!matchesSheet(person, [row.comprador, row.participante, row.cpf, row.email, row.telefone, row.afiliado, row.afiliadoNome])) return false;
     if (filter === 'pagas') return row.statusPagamento === 'confirmado';
     if (filter === 'aguardando') return String(row.statusCota).startsWith('reservada');
     if (filter === 'canceladas') return ['cancelada', 'estornada'].includes(String(row.statusCota));
     return true;
   });
-  return <AdminDrawer size="page" title={`${modalityNames[summary.modalidade] ?? summary.modalidade} · concurso ${summary.concurso}`} subtitle={`${summary.grupo} · sorteio ${dateTime(summary.sorteio)} · cota ${brl(summary.valorCota)} · taxa de administração ${summary.taxaAdministracaoPct}%`} onClose={onClose} actions={<ExportBar path={`/api/v1/admin/relatorios/boloes/${id}`} id={`bolao-${id.slice(0, 8)}`} small={false} onError={(text) => notify('error', text)} />}>
+  return <AdminDrawer size="page" title={`${poolCode(id)} · ${modalityNames[summary.modalidade] ?? summary.modalidade} · concurso ${summary.concurso}`} subtitle={`${summary.grupo} · sorteio ${dateTime(summary.sorteio)} · cota ${brl(summary.valorCota)} · taxa de administração ${summary.taxaAdministracaoPct}%`} onClose={onClose} actions={<ExportBar path={`/api/v1/admin/relatorios/boloes/${id}`} id={`bolao-${poolCode(id)}`} small={false} onError={(text) => notify('error', text)} />}>
+    <div className="admin-row-actions">
+      <button type="button" className="admin-button admin-button-small" onClick={() => void load()}>Atualizar ficha</button>
+      {onRegister && <button type="button" className="admin-button admin-button-small" onClick={onRegister}>Abrir registro</button>}
+      <button type="button" className="admin-button admin-button-small" onClick={() => document.getElementById('bl-participants')?.focus()}>Compradores</button>
+      <button type="button" className="admin-button admin-button-small" onClick={() => document.getElementById('bl-files')?.focus()}>Comprovantes</button>
+    </div>
     {gate.condicional && <div className={`admin-toast ${gate.liberado ? 'admin-toast-success' : 'admin-toast-error'}`} role="status" style={{ position: 'static', marginBottom: 14 }}><strong>{gate.liberado ? 'Cotas liberadas' : 'Bolão condicional: cotas bloqueadas'}</strong> — {gate.mensagem} {!gate.liberado && <><Progress value={gate.progressoPct} tone="amber" /><button className="admin-button admin-button-small" style={{ marginTop: 8 }} disabled={busy} onClick={() => void release()}>Liberar cotas agora (manual)</button></>}</div>}
     <div className="admin-kpi-grid">
       <Kpi label="Cotas pagas" value={summary.cotasPagas ?? 0} hint={summary.totalCotas ? `de ${summary.totalCotas} · ${summary.percentualVendido ?? 0}% vendido` : 'cotas ilimitadas'} tone="green" />
@@ -338,11 +368,17 @@ function PoolDetail({ id, onClose, onChanged, notify }: { id: string; onClose: (
       <Kpi label="Receita bruta" value={brl(summary.receitaBruta)} hint={`jogos ${brl(summary.custoJogos)} · taxa ${brl(summary.taxaAdministracao)}`} tone="violet" />
       <Kpi label="Fica com a plataforma" value={brl(Number(summary.taxaAdministracao ?? 0) - Number(summary.comissoes ?? 0))} hint={`comissões de afiliados ${brl(summary.comissoes)}`} tone="rose" />
     </div>
+    <PoolOverview data={data} id={id} />
+    <h3 className="admin-subtitle" id="bl-participants" tabIndex={-1}>Compradores e titulares</h3>
+    <label className="admin-field"><span>Buscar por comprador, titular, CPF, contato ou afiliado</span>
+      <input type="search" value={person} onChange={e => setPerson(e.target.value)} />
+    </label>
+    <small aria-live="polite">{rows.length} de {data.linhas?.length ?? 0} registros · A exportação inclui todo o bolão.</small>
     <div className="admin-chip-row" role="tablist" aria-label="Filtro de participantes">{FILTERS.map(([key, title]) => <button key={key} role="tab" aria-selected={filter === key} className={`admin-chip-button ${filter === key ? 'is-current' : ''}`} onClick={() => setFilter(key)}>{title}</button>)}</div>
-    <Table minWidth={1100}><thead><tr><th>Participante</th><th>CPF</th><th>Contato</th><th>Cotas</th><th>Valor</th><th>Cota</th><th>Pagamento</th><th>Forma</th><th>Pago em</th><th>Afiliado</th></tr></thead><tbody>{rows.map((row, index) => <tr key={index}><td><strong>{row.participante}</strong></td><td>{row.cpf}</td><td>{row.telefone ?? '—'}<small>{row.email}</small></td><td>{row.quantidade}</td><td className="td-nowrap">{brl(row.valorTotal)}</td><td><span className={chip(row.statusCota)}>{label(row.statusCota)}</span></td><td><span className={chip(row.statusPagamento)}>{label(row.statusPagamento)}</span></td><td>{label(row.metodo)}</td><td className="td-date">{dateTime(row.pagoEm)}</td><td>{row.afiliado ?? '—'}</td></tr>)}</tbody></Table>
+    <Table minWidth={1100}><thead><tr><th>Comprador / titular</th><th>CPF do titular</th><th>Contato do comprador</th><th>Cotas</th><th>Valor</th><th>Cota</th><th>Pagamento</th><th>Forma</th><th>Pago em</th><th>Afiliado</th><th>Comissão</th><th>Nota fiscal</th></tr></thead><tbody>{rows.map((row, index) => <tr key={index}><td><strong>{row.comprador || row.participante}</strong>{row.comprador && row.participante !== row.comprador && <small>Titular · {row.participante}</small>}</td><td>{row.cpf}</td><td>{row.telefone ?? '—'}<small>{row.email}</small></td><td>{row.quantidade}</td><td className="td-nowrap">{brl(row.valorTotal)}</td><td><span className={chip(row.statusCota)}>{label(row.statusCota)}</span></td><td><span className={chip(row.statusPagamento)}>{label(row.statusPagamento)}</span></td><td>{label(row.metodo)}</td><td className="td-date">{dateTime(row.pagoEm)}</td><td>{row.afiliadoNome || row.afiliado || '—'}</td><td>{row.comissao == null ? '—' : brl(row.comissao)}<small>{label(row.statusComissao)}</small></td><td>{label(row.notaStatus)}{row.notaNumero && <small>Nº {row.notaNumero}</small>}</td></tr>)}</tbody></Table>
     {!rows.length && <Empty text="Nenhum participante neste filtro" />}
-    <h3 className="admin-subtitle">Comprovantes e jogos registrados</h3>
-    <AttachmentsPanel poolId={id} notify={notify} />
+    <h3 className="admin-subtitle" id="bl-files" tabIndex={-1}>Comprovantes e jogos registrados</h3>
+    <AttachmentsPanel poolId={id} notify={notify} onChange={refreshProof} />
     
   </AdminDrawer>;
 }

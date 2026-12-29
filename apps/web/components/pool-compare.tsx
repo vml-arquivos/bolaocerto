@@ -1,4 +1,5 @@
 'use client';
+import { poolCode } from '../lib/pool-code';
 import Link from 'next/link';
 import { useMemo, useState } from 'react';
 import { modalityNames, money, PublicPool, shortDate } from '../lib/domain';
@@ -44,7 +45,7 @@ export function PoolCompare({ pools }: { pools: PublicPool[] }) {
         const games = pool.jogos?.length ?? 0;
         const size = pool.jogos?.[0]?.numeros.length ?? pool.numerosApostados.length;
         return <tr key={pool.id}>
-          <td><strong>{modalityNames[pool.concurso?.modalidade ?? ''] ?? pool.concurso?.modalidade ?? 'Bolão'}</strong><small className="muted"> · concurso {pool.concurso ? concursoNo(pool.concurso.numeroConcurso) : '—'}{pool.grupo?.nome ? ` · ${pool.grupo.nome}` : ''}</small></td>
+          <td><span className="bl-pool-code">{poolCode(pool.id)}</span><strong>{modalityNames[pool.concurso?.modalidade ?? ''] ?? pool.concurso?.modalidade ?? 'Bolão'}</strong><small className="muted"> · concurso {pool.concurso ? concursoNo(pool.concurso.numeroConcurso) : '—'}{pool.grupo?.nome ? ` · ${pool.grupo.nome}` : ''}</small></td>
           <td>{shortDate(pool.concurso?.dataSorteio)}</td>
           <td>{games > 0 ? `${games} ${games === 1 ? 'jogo' : 'jogos'} de ${size} números` : 'a definir'}</td>
           <td className="td-nowrap">{money(pool.valorCota)}</td>

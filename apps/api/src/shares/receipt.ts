@@ -1,3 +1,4 @@
+import { poolCode } from '../pools/pool-code';
 import { createHmac, timingSafeEqual } from 'node:crypto';
 import PDFDocument from 'pdfkit';
 import { round2 } from '../common/brazil-time';
@@ -153,7 +154,7 @@ export async function buildReceiptPdf(data: ReceiptData, verifyUrl: string | nul
   pair('Cotas adquiridas', String(data.bolao.quantidadeCotas), left + inner * 0.75, inner * 0.25, y);
   y += 32;
 
-  heading('Bolão');
+  heading('Bolão · ' + poolCode(data.bolao.id));
   pair('Modalidade', data.bolao.modalidade, left, inner * 0.3, y);
   pair('Concurso', String(data.bolao.concurso), left + inner * 0.3, inner * 0.2, y);
   pair('Data do sorteio', formatDateBr(data.bolao.sorteio).slice(0, 10), left + inner * 0.5, inner * 0.25, y);

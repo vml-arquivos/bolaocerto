@@ -1,4 +1,5 @@
 'use client';
+import { poolCode } from '../lib/pool-code';
 import { OfficialResult } from './official-result';
 import { WhatsappJoin } from './community-link';
 import { TestimonialForm } from './testimonials';
@@ -38,6 +39,9 @@ const STATUS_TEXT: Record<string, string> = { reservada: 'Aguardando pagamento',
 const TONE: Record<string, string> = { reservada: 'warn', paga: 'ok', registrada: 'ok', apurada: 'ok', premiada: 'gold', cancelada: 'muted', estornada: 'muted' };
 
 function ShareCard({ share, onPaid }: { share: Share; onPaid: () => void }) {
+  const firstNumbers = share.bolao?.resultado?.numerosSorteados ?? [];
+  const secondNumbers = share.bolao?.resultado?.numerosSegundoSorteio ?? [];
+  const draws = secondNumbers.length ? [firstNumbers, secondNumbers] : [firstNumbers];
   const [showPayment, setShowPayment] = useState(false);
   const [asking, setAsking] = useState(false);
   const [reason, setReason] = useState('');
@@ -106,8 +110,8 @@ function ShareCard({ share, onPaid }: { share: Share; onPaid: () => void }) {
     {share.status === 'reservada' && !share.pagamento && !expired && <small className="muted">Reserva sem cobrança. Abra o bolão para gerar o pagamento antes do prazo{share.expiraReservaEm ? ` (${shortDate(share.expiraReservaEm)})` : ''}.</small>}
     <details className="cota-more" open={Boolean(share.bolao?.resultado?.numerosSorteados?.length) || undefined}><summary>{share.bolao?.resultado?.numerosSorteados?.length ? 'Seus jogos e detalhes' : 'Detalhes'}</summary>
       <div className="cota-more-body">
-        <small>Titular: {share.titularNome} · cota {share.id.slice(0, 8)}</small>
-        {share.bolao && share.bolao.jogos.length > 0 && <div><strong>Jogos ({share.bolao.jogos.length})</strong><ul>{share.bolao.jogos.map((game) => <li key={game.ordem}>{(() => { const hitSet = new Set([...(share.bolao?.resultado?.numerosSorteados ?? []), ...(share.bolao?.resultado?.numerosSegundoSorteio ?? [])]); const count = game.numeros.filter((n) => hitSet.has(n)).length; return <><small>Jogo {game.ordem}{hitSet.size > 0 ? ` · ${count} ${count === 1 ? 'acerto' : 'acertos'}` : ''}:</small> <span className="cota-game-numbers">{game.numeros.map((n, i) => <span key={`${n}-${i}`} className={`cota-num${hitSet.has(n) ? ' is-official-hit' : ''}`} title={hitSet.has(n) ? 'acertou' : undefined}>{String(n).padStart(2, '0')}</span>)}</span></>; })()}</li>)}</ul></div>}
+        <small>Bolão {poolCode(share.bolaoId)} · Titular: {share.titularNome} · cota {share.id.slice(0, 8)}</small>
+        {share.bolao && share.bolao.jogos.length > 0 && <div><strong>Jogos ({share.bolao.jogos.length})</strong><ul>{share.bolao.jogos.flatMap((game) => draws.map((draw, drawIndex) => <li key={game.ordem + "-" + drawIndex}>{(() => { const hitSet = new Set(draw); const count = game.numeros.filter((n) => hitSet.has(n)).length; return <><small>Jogo {game.ordem}{draws.length > 1 && ` · ${drawIndex + 1}º sorteio`}{hitSet.size > 0 ? ` · ${count} ${count === 1 ? 'acerto' : 'acertos'}` : ''}:</small> <span className="cota-game-numbers">{game.numeros.map((n, i) => <span key={`${n}-${i}`} className={`cota-num${hitSet.has(n) ? ' is-official-hit' : ''}`} title={hitSet.has(n) ? 'acertou' : undefined}>{String(n).padStart(2, '0')}</span>)}</span></>; })()}</li>))}</ul></div>}
         {share.pagamento?.notaFiscal && <small className="muted">Nota fiscal de serviço: {NOTE_TEXT[share.pagamento.notaFiscal.status] ?? share.pagamento.notaFiscal.status}{share.pagamento.notaFiscal.numero ? ` · nº ${share.pagamento.notaFiscal.numero}` : ''}</small>}
         {share.pagamento?.status === 'confirmado' && <ReceiptPanel shareId={share.id} />}
       </div>

@@ -143,7 +143,7 @@ export function NumbersBank({ notify }: { notify: Notify }) {
         <input value={filter.busca} onChange={(event) => setFilter({ ...filter, busca: event.target.value })} placeholder="Tem o número… ou nome do lote" aria-label="Buscar" />
         <label className="vitrine-check"><input type="checkbox" checked={filter.semUso} onChange={(event) => setFilter({ ...filter, semUso: event.target.checked })} /> Só os ainda não usados</label>
       </div>
-      {loading ? <p role="status">Carregando…</p> : list.length === 0 ? <Empty text="Nenhum jogo guardado ainda" /> : <div className="admin-table-scroll"><table className="admin-table" style={{ minWidth: 860 }}>
+      {loading ? <p role="status">Carregando…</p> : list.length === 0 ? <Empty text="Nenhum jogo encontrado com os filtros atuais" /> : <div className="admin-table-scroll"><table className="admin-table" style={{ minWidth: 860 }}>
         <thead><tr><th>Números</th><th>Jogo</th><th>Qtd.</th><th>Origem</th><th>Lote</th><th>Usos</th><th>Criado</th><th>Ações</th></tr></thead>
         <tbody>{list.map((item) => <tr key={item.id}><td><Balls numbers={item.numeros} /></td><td>{modalityNames[item.modalidade] ?? item.modalidade}</td><td>{item.quantidadeDezenas}</td><td>{ORIGIN[item.origem] ?? item.origem}{item.estrategia ? <small>{item.estrategia}</small> : null}</td><td>{item.rotulo ?? '—'}</td><td>{item.usos}</td><td className="td-date">{dateTime(item.criadoEm)}</td><td><div className="admin-row-actions"><button type="button" className="admin-text-button" onClick={() => void copy(item)}>Copiar</button><button type="button" className="admin-text-button admin-danger" onClick={() => void remove(item)}>Excluir</button></div></td></tr>)}</tbody>
       </table></div>}

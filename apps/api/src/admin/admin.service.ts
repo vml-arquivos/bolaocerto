@@ -1,3 +1,4 @@
+import { poolCodeRange } from '../pools/pool-code';
 import { MODALITY_NAMES } from '../reports/pdf.util';
 import { buildInsights } from './dashboard-insights';
 import { buildCommissionStatement, statementRange } from './commission-statement';
@@ -132,7 +133,7 @@ export class AdminService {
     ] = await Promise.all([
       this.prisma.usuario.count(),
       this.prisma.bolao.groupBy({ by: ['status'], _count: { _all: true } }),
-      this.prisma.cota.groupBy({ by: ['status'], _count: { _all: true } }),
+      this.prisma.cota.groupBy({ by: ['status'], _count: { _all: true }, _sum: { quantidade: true } }),
       this.prisma.pagamento.aggregate({
         where: { status: StatusPagamento.confirmado, confirmadoEm: { gte: start, lte: end } },
         _sum: { valorBruto: true, valorCustoBilhete: true, valorTaxaAdmin: true, valorComissaoAfiliado: true },
@@ -157,6 +158,7 @@ export class AdminService {
     ]);
 
     const poolCounts = Object.fromEntries(boloes.map((row) => [row.status, row._count._all]));
+    const quantities = Object.fromEntries(cotas.map(row => [row.status, row._sum?.quantidade ?? row._count._all]));
     const shareCounts = Object.fromEntries(cotas.map((row) => [row.status, row._count._all]));
     const groupedSales = new Map<string, { data: string; valor: number; quantidade: number }>();
     for (const payment of vendasPorDia) {
@@ -183,6 +185,10 @@ export class AdminService {
         boloesApurados: poolCounts.apurado ?? 0,
         cotasDisponiveis: openPoolStock.reduce((sum, pool) => sum + (pool.cotasIlimitadas ? 0 : Math.max((pool.totalCotas ?? 0) - pool.cotasVendidas, 0)), 0),
         cotasReservadas: shareCounts.reservada ?? 0,
+        // Mantém os campos de contagem anteriores para os consumidores existentes.
+        unidadesPagas: ['paga', 'registrada', 'apurada', 'premiada'].reduce((sum, key) => sum + (quantities[key] ?? 0), 0),
+        unidadesReservadas: quantities.reservada ?? 0,
+        unidadesPremiadas: quantities.premiada ?? 0,
         cotasPagas: shareCounts.paga ?? 0,
         cotasRegistradas: shareCounts.registrada ?? 0,
         cotasCanceladas: shareCounts.cancelada ?? 0,
@@ -286,6 +292,7 @@ export class AdminService {
 
   async listPools(query: AdminListQueryDto = {}) {
     const { page, pageSize, skip, take } = this.pagination(query);
+    const codeRange = poolCodeRange(query.busca);
     const isUuidSearch = Boolean(query.busca && /^[0-9a-f]{8}-[0-9a-f]{4}-[1-5][0-9a-f]{3}-[89ab][0-9a-f]{3}-[0-9a-f]{12}$/i.test(query.busca));
     // "andamento" = rascunho e abertos de concurso que ainda não passou do horário limite (a página de bolões abre assim);
     // "aberto" = à venda de verdade; "parados" = concurso já passou do horário limite e o bolão não foi registrado
@@ -301,10 +308,10 @@ export class AdminService {
       : query.status === 'arquivados' ? {}
       : query.status && (Object.values(StatusBolao) as string[]).includes(query.status) ? { status: query.status as StatusBolao } : {};
     // Arquivados ficam só na aba deles (e aparecem na busca pelo código do bolão); "teste" mostra só os bolões de teste.
-    const archiveWhere: Prisma.BolaoWhereInput = query.status === 'arquivados' ? { arquivadoEm: { not: null } } : isUuidSearch ? {} : { arquivadoEm: null };
+    const archiveWhere: Prisma.BolaoWhereInput = query.status === 'arquivados' ? { arquivadoEm: { not: null } } : isUuidSearch || codeRange ? {} : { arquivadoEm: null };
     const baseWhere: Prisma.BolaoWhereInput = {
       ...archiveWhere,
-      ...(query.busca ? (isUuidSearch ? { id: query.busca } : { OR: [{ grupo: { nome: { contains: query.busca.trim(), mode: 'insensitive' } } }, { concurso: { nomeEspecial: { contains: query.busca.trim(), mode: 'insensitive' } } }, ...(/^\d{1,9}$/.test(query.busca.trim()) ? [{ concurso: { numeroConcurso: Number(query.busca.trim()) } }] : [])] }) : {}),
+      ...(query.busca ? (codeRange ? { id: codeRange } : isUuidSearch ? { id: query.busca } : { OR: [{ grupo: { nome: { contains: query.busca.trim(), mode: 'insensitive' } } }, { concurso: { nomeEspecial: { contains: query.busca.trim(), mode: 'insensitive' } } }, ...(/^\d{1,9}$/.test(query.busca.trim()) ? [{ concurso: { numeroConcurso: Number(query.busca.trim()) } }] : [])] }) : {}),
       ...(query.modalidade || query.mes ? { concurso: { ...(query.modalidade ? { modalidade: query.modalidade } : {}), ...(query.mes ? this.monthRange(query.mes) : {}) } } : {}),
     };
     const where: Prisma.BolaoWhereInput = { AND: [poolStatus, baseWhere] };

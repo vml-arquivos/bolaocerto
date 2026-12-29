@@ -1,5 +1,6 @@
 'use client';
 
+import { poolCode } from '../lib/pool-code';
 import { DragEvent, useCallback, useEffect, useRef, useState } from 'react';
 import { api, authFetch, dateTime, Empty, modalityNames, Notify, Rec } from './admin-ui';
 import { DocActions } from './doc-actions';
@@ -165,7 +166,7 @@ export function RegisterBetDialog({ pool, shares, onClose, onDone, notify }: { p
   const numero = contest ? contest.numeroConcurso : pool.concurso;
   const special = pool.nomeEspecial ?? contest?.nomeEspecial;
   const name = `${modalityNames[modalidade] ?? modalidade ?? 'Bolão'}${special ? ` · ${special}` : ''} ${Number(numero) > 0 ? `#${numero}` : '(número a definir)'}`;
-  return <AdminModal title={`Comprovantes · ${name}`} onClose={onClose}>
+  return <AdminModal title={`Comprovantes · ${poolCode(pool.id)} · ${name}`} onClose={onClose}>
     
     <AttachmentsPanel poolId={pool.id} shares={shares} notify={notify} onChange={setCount} />
     {isDraft && <div className="attach-confirm">

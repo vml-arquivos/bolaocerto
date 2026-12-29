@@ -1,3 +1,4 @@
+import { bestDrawCount } from '../lib/pool-sheet';
 const two = (n: number) => String(n).padStart(2, '0');
 
 type Game = { ordem: number; numeros: number[] };
@@ -8,7 +9,11 @@ type Game = { ordem: number; numeros: number[] };
  */
 export function PoolGamesResult({ drawn, second = [], games, maxGames = 6, moreHref }: { drawn: number[]; second?: number[]; games: Game[]; maxGames?: number; moreHref?: string }) {
   if (!drawn.length) return null;
-  const hits = new Set([...drawn, ...second]);
+  if (second.length) return <>
+    <strong>1º sorteio</strong><PoolGamesResult drawn={drawn} games={games} maxGames={maxGames} moreHref={moreHref} />
+    <strong>2º sorteio</strong><PoolGamesResult drawn={second} games={games} maxGames={maxGames} moreHref={moreHref} />
+  </>;
+  const hits = new Set(drawn);
   const scored = games.map((game) => ({ ...game, acertos: game.numeros.filter((n) => hits.has(n)).length }));
   const shown = scored.length > maxGames ? [...scored].sort((a, b) => b.acertos - a.acertos || a.ordem - b.ordem).slice(0, maxGames) : scored;
   const best = scored.reduce((max, game) => Math.max(max, game.acertos), 0);
@@ -36,8 +41,7 @@ export function PoolGamesResult({ drawn, second = [], games, maxGames = 6, moreH
  */
 export function PoolResultCard({ title, subtitle, details = [], drawn, second = [], games, open = false, maxGames = 10, moreHref }: { title: string; subtitle?: string; details?: string[]; drawn: number[]; second?: number[]; games: Game[]; open?: boolean; maxGames?: number; moreHref?: string }) {
   if (!drawn.length) return null;
-  const hits = new Set([...drawn, ...second]);
-  const best = games.reduce((max, game) => Math.max(max, game.numeros.filter((n) => hits.has(n)).length), 0);
+  const best = bestDrawCount(games, [drawn, second]);
   return <details className="pool-result-card" open={open || undefined}>
     <summary>
       <span className="prc-caret" aria-hidden="true" />

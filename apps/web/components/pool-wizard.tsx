@@ -1,5 +1,6 @@
 'use client';
 
+import { reviewGames } from '../lib/pool-sheet';
 import { LotteryPriceAdmin } from './lottery-price-admin';
 import { BankPicker } from './admin-numbers';
 import { concursoNo } from '../lib/contest';
@@ -301,14 +302,18 @@ export function PoolWizard({ contests, groupId, groups = [], role = 'admin', edi
     setCusto((localQuote.cost / 100).toFixed(2));
   }, [automatic, editing, localQuote?.quotaCents, localQuote?.cost]); // eslint-disable-line react-hooks/exhaustive-deps
   const previewTotal = unitCents === undefined ? null : unitCents * gameCountNumber;
+  const review = canPrice ? reviewGames(games.map(g => g.numeros), sizeOptions, modality === 'lotomania' ? 99 : limits.max, modality === 'lotomania' ? 0 : 1) : [];
+  const configKey = JSON.stringify([modality, genCount, genSize, genStrategy, genFixed, genExclude]);
   async function generateGames() {
+    if (numbers.trim() && !window.confirm('Substituir todas as linhas atuais pelos novos jogos?')) return;
     setGenerating(true); setGenError('');
     try {
       const response = await authFetch('/api/v1/admin/boloes/gerar-jogos', { method: 'POST', headers: { 'content-type': 'application/json' }, body: JSON.stringify({ modalidade: modality, quantidade: gameCountNumber, dezenas: sizeNumber, estrategia: genStrategy, ...(genFixed.trim() ? { fixos: genFixed.trim() } : {}), ...(genExclude.trim() ? { excluir: genExclude.trim() } : {}) }) });
       const data = await response.json().catch(() => ({}));
       if (!response.ok) throw new Error(Array.isArray(data.message) ? data.message.join(' ') : data.message || 'Não foi possível gerar os jogos.');
-      setGenerated(data);
-      setNumbers((data.jogos as Array<{ numeros: number[] }>).map((game) => game.numeros.map((n) => String(n).padStart(2, '0')).join(' ')).join('\n'));
+      const nextLines = (data.jogos as Array<{ numeros: number[] }>).map((game) => game.numeros.map((n) => String(n).padStart(2, '0')).join(' ')).join('\n');
+      setGenerated({ ...data, configKey, nextLines });
+      setNumbers(current => current === numbers ? nextLines : current);
     } catch (error) { setGenError(error instanceof Error ? error.message : 'Falha ao gerar.'); }
     finally { setGenerating(false); }
   }
@@ -406,7 +411,10 @@ export function PoolWizard({ contests, groupId, groups = [], role = 'admin', edi
       const response = await fetch(`/api/v1/estatisticas/${modality}/sugestoes?jogos=1&dezenas=${limits.min}`);
       const body = await response.json() as { games?: Array<{ numbers: number[] }> };
       const game = body.games?.[0];
-      if (response.ok && game) setNumbers(game.numbers.map((n) => String(n).padStart(2, '0')).join(' '));
+      if (response.ok && game) {
+        const next = game.numbers.map(n => String(n).padStart(2, '0')).join(' ');
+        setNumbers(current => current === numbers ? [current.trim(), next].filter(Boolean).join('\n') : current);
+      }
     } finally { setSuggesting(false); }
   }
   // Bolão sem números: custo do registro = preço da tabela da CAIXA para a quantidade de números × quantidade de jogos.
@@ -554,6 +562,8 @@ export function PoolWizard({ contests, groupId, groups = [], role = 'admin', edi
     <div className="admin-form-grid admin-form-grid-three">
       {role === 'affiliate' && <label className="admin-field"><span>Grupo próprio</span><select value={selectedGroupId} disabled={editing} onChange={(event) => setSelectedGroupId(event.target.value)}><option value="">Selecione</option>{groups.map((group) => <option value={group.id} key={group.id}>{group.nome}</option>)}</select></label>}
       <label className="admin-field"><span>Modalidade</span><select value={modality} disabled={editing} onChange={(event) => { setSpecialValue(''); setModality(event.target.value); setContestId(''); }}><option value="megasena">Mega-Sena</option><option value="lotofacil">Lotofácil</option><option value="quina">Quina</option><option value="lotomania">Lotomania</option><option value="duplasena">Dupla Sena</option><option value="timemania">Timemania</option><option value="diadesorte">Dia de Sorte</option><option value="supersete">Super Sete</option><option value="loteca">Loteca</option></select></label>
+      {selectedContest?.cutoffAt && Date.parse(String(selectedContest.cutoffAt)) >= Date.parse(String(selectedContest.dataSorteio)) &&
+        <p role="alert" className="form-error">Confira os horários antes de publicar. O limite de venda informado coincide com o sorteio ou vem depois dele.</p>}
       <label className="admin-field admin-field-wide"><span>Concurso aberto</span><select value={contestId} disabled={editing} onChange={(event) => setContestId(event.target.value)}><option value="">Selecione</option>{editing && editPool?.concurso && contestId && !availableContests.some((contest) => contest.id === contestId) && <option value={contestId}>{editPool.concurso.nomeEspecial ? `${editPool.concurso.nomeEspecial} · ` : ''}{concursoNo(editPool.concurso.numeroConcurso) === 'a definir' ? 'número a definir' : `#${editPool.concurso.numeroConcurso}`} · {dateOnly(editPool.concurso.dataSorteio)}</option>}{availableContests.map((contest) => <option value={contest.id} key={contest.id}>{contest.nomeEspecial ? `${contest.nomeEspecial} · ` : ''}{concursoNo(contest.numeroConcurso) === 'a definir' ? 'número a definir' : `#${contest.numeroConcurso}`} · {dateAndTime(contest.dataSorteio)}{contest.fonteSincronizacao === 'projetado' || contest.previsto ? ' (data prevista)' : ''} · prêmio {contest.valorEstimadoPremio ? money(contest.valorEstimadoPremio) : 'a definir'}</option>)}</select>{!selectedContest && <small>Nenhum concurso disponível para esta modalidade. Cadastre um concurso manualmente ou crie uma data comemorativa logo abaixo.</small>}{selectedContest && <small>Sorteio em {dateAndTime(selectedContest.dataSorteio)}{selectedContest.cutoffAt ? ` · vendas até ${dateAndTime(selectedContest.cutoffAt)}` : ''}{selectedContest.fonteSincronizacao === 'projetado' || selectedContest.previsto ? ' · data prevista, ajusta sozinha quando a CAIXA publicar' : ''}</small>}</label>
       {!editing && (modality === 'timemania' || modality === 'diadesorte') && <label className="admin-field admin-field-wide"><span>{modality === 'timemania' ? 'Time do Coração dos jogos' : 'Mês de Sorte dos jogos'}</span>{modality === 'timemania'
         ? <input value={specialValue} maxLength={60} onChange={(event) => setSpecialValue(event.target.value)} placeholder="Ex.: Vasco da Gama/RJ" />
@@ -611,14 +621,18 @@ export function PoolWizard({ contests, groupId, groups = [], role = 'admin', edi
           <label className="admin-field"><span>Números para evitar (opcional)</span><input value={genExclude} onChange={(event) => setGenExclude(event.target.value)} placeholder="Ex.: 13" inputMode="numeric" /></label>
         </div>
         <div className="generator-cost" aria-live="polite">
-          {previewTotal === null ? <span>Valor do registro na CAIXA: confira a tabela de preços.</span> : <span>Registro na CAIXA: <strong>{money(unitCents! / 100)}</strong> por jogo de {sizeNumber} números · <strong>{gameCountNumber} {gameCountNumber === 1 ? 'jogo' : 'jogos'} = {money(previewTotal / 100)}</strong></span>}
+          {previewTotal === null ? <span>Valor do registro na CAIXA: confira a tabela de preços.</span> : <span>Simulação do gerador · <strong>{money(unitCents! / 100)}</strong> por jogo de {sizeNumber} números · <strong>{gameCountNumber} {gameCountNumber === 1 ? 'jogo' : 'jogos'} = {money(previewTotal / 100)}</strong></span>}
         </div>
         {!freeMode && localQuote && <div className="generator-cost" aria-live="polite"><span>Custo dos {games.length} {games.length === 1 ? 'jogo' : 'jogos'}: <strong>{money(localQuote.cost / 100)}</strong> · com {localQuote.shares} {localQuote.shares === 1 ? 'cota' : 'cotas'} e taxa de {taxa || 0}%: <strong>{money(localQuote.quotaCents / 100)} por cota</strong> (já preenchido abaixo)</span></div>}
         {genError && <p role="alert" className="form-error">{genError}</p>}
-        {generated && <div className="generator-result"><span>{generated.quantidade} {generated.quantidade === 1 ? 'jogo gerado' : 'jogos gerados'} · {generated.dezenas} números cada · <strong>total na CAIXA {money(generated.custoTotal)}</strong></span><small>{generated.aviso}</small></div>}
+        {generated && generated.configKey === configKey && generated.nextLines === numbers && <div className="generator-result"><span>{generated.quantidade} {generated.quantidade === 1 ? 'jogo gerado' : 'jogos gerados'} · {generated.dezenas} números cada · <strong>total na CAIXA {money(generated.custoTotal)}</strong></span><small>{generated.aviso}</small></div>}
       </div>}
-      {role === 'admin' && !editing && canPrice && !numbersLater && <BankPicker modalidade={modality} onUse={(lines, mode) => setNumbers((current) => (mode === 'append' && current.trim() ? `${current.trim()}\n${lines.join('\n')}` : lines.join('\n')))} />}
-      {!numbersLater && <label className="admin-field admin-field-wide"><span>Jogos — um por linha</span><textarea rows={5} value={numbers} onChange={(event) => setNumbers(event.target.value)} placeholder="Ex.: 04 12 23 35 44 58" /><small>{uniqueNumbers.length}/{limits.min} mínimos · separe por espaço, vírgula ou ponto e vírgula.</small>{!['loteca', 'supersete'].includes(modality) && <button type="button" className="button button-ghost" style={{ justifySelf: 'start', marginTop: 6 }} disabled={suggesting} onClick={() => void suggestGame()}>{suggesting ? 'Gerando…' : 'Sugerir jogo equilibrado'}</button>}</label>}
+      {role === 'admin' && !editing && canPrice && !numbersLater && <BankPicker modalidade={modality} onUse={(lines, mode) => { if (mode === 'replace' && numbers.trim() && !window.confirm('Substituir os jogos atuais pelos selecionados?')) return; setNumbers((current) => (mode === 'append' && current.trim() ? `${current.trim()}\n${lines.join('\n')}` : lines.join('\n'))); }} />}
+      {!numbersLater && canPrice && games.length > 0 && <div aria-live="polite" className="admin-field-wide">
+        <strong>Jogos preenchidos · {games.length} · {review.length ? 'Revisar antes de concluir' : registroLocal == null ? 'Custo a conferir' : 'Custo do registro ' + money(registroLocal / 100)}</strong>
+        {review.length > 0 && <ul className="form-error">{review.map(message => <li key={message}>{message}</li>)}</ul>}
+      </div>}
+      {!numbersLater && <label className="admin-field admin-field-wide"><span>Jogos — um por linha</span><textarea rows={5} value={numbers} onChange={(event) => setNumbers(event.target.value)} placeholder="Ex.: 04 12 23 35 44 58" /><small>{games.length} jogo(s) · mínimo de {limits.min} por linha · separe por espaço, vírgula ou ponto e vírgula.</small>{!['loteca', 'supersete'].includes(modality) && <button type="button" className="button button-ghost" style={{ justifySelf: 'start', marginTop: 6 }} disabled={suggesting || generating || games.length >= 100} onClick={() => void suggestGame()}>{suggesting ? 'Gerando…' : numbers.trim() ? 'Acrescentar sugestão' : 'Sugerir jogo equilibrado'}</button>}</label>}
     </div>
     {!editing && !numbersLater && !modalMode && <label className="admin-toggle-row"><input type="checkbox" checked={automatic} onChange={e => setAutomatic(e.target.checked)} /><span><strong>{freeMode ? 'Calcular o custo do registro pela tabela da CAIXA' : 'Calcular pela tabela Caixa'}</strong></span></label>}
     {automatic && !canPrice && <p role="alert">Matriz disponível na API. Venda automática desta modalidade aguarda suporte à apuração completa.</p>}

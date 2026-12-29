@@ -161,7 +161,14 @@ function drawTable(doc: PDFKit.PDFDocument, report: PdfReport, section: PdfSecti
       const value = row[column.key];
       if (column.sum && typeof value === 'number') sums[i] = (sums[i] ?? 0) + value;
       const shown = column.key === 'modalidade' && typeof value === 'string' ? (MODALITY_NAMES[value] ?? value) : value;
+      // A referência do bolão deve caber mesmo nos relatórios com muitas colunas.
+      const fitCode = column.key === 'codigoBolao' && typeof shown === 'string';
+      if (fitCode) {
+        const needed = doc.widthOfString(shown);
+        if (needed > 0) doc.fontSize(7.5 * Math.min(1, (widths[i]! - 10) / needed));
+      }
       textInMargin(doc, formatCell(shown, column.type), x + 4, y + 5, { width: widths[i]! - 8, height: rowH - 4, ellipsis: true, align: column.type === 'money' || column.type === 'int' ? 'right' : 'left', lineBreak: true });
+      if (fitCode) doc.fontSize(7.5);
       x += widths[i]!;
     });
     doc.save().moveTo(MARGIN, y + rowH).lineTo(MARGIN + usable, y + rowH).lineWidth(0.3).stroke(PDF_COLORS.line).restore();

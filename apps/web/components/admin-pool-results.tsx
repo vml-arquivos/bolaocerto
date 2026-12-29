@@ -1,4 +1,5 @@
 'use client';
+import { poolCode } from '../lib/pool-code';
 import Link from 'next/link';
 import { useEffect, useState } from 'react';
 import { modalityNames } from '../lib/domain';
@@ -27,7 +28,7 @@ export function AdminPoolResults({ limit = 8 }: { limit?: number }) {
     ].filter(Boolean);
     return <PoolResultCard key={pool.id} open={index === 0}
       title={`${modalityNames[contest?.modalidade ?? ''] ?? 'Bolão'} · concurso ${contest?.numeroConcurso ?? ''}`}
-      subtitle={`${pool.grupo?.nome ?? 'Bolão BL'}${contest?.dataSorteio ? ` · sorteio ${new Date(contest.dataSorteio).toLocaleDateString('pt-BR')}` : ''}`}
+      subtitle={`${poolCode(pool.id)} · ${pool.grupo?.nome ?? 'Bolão BL'}${contest?.dataSorteio ? ` · sorteio ${new Date(contest.dataSorteio).toLocaleDateString('pt-BR')}` : ''}`}
       details={details}
       drawn={pool.resultado!.numerosSorteados!} second={pool.resultado!.numerosSegundoSorteio ?? []}
       games={games.map((game) => ({ ordem: game.ordem, numeros: game.numeros }))} moreHref={`/boloes/${pool.id}`} />;

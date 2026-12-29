@@ -1,5 +1,6 @@
 'use client';
 
+import { poolCode } from '../../lib/pool-code';
 import { useCallback, useEffect, useState } from 'react';
 import { modalityNames } from '../../lib/domain';
 import { money, fetchAdmin, Panel } from './shared';
@@ -44,7 +45,7 @@ export function PoolCheckPanel({ pool, onClose, onDone, notify }: { pool: Record
 
   const name = `${modalityNames[pool.concurso?.modalidade] ?? pool.concurso?.modalidade ?? 'Bolão'}${pool.concurso?.nomeEspecial ? ` · ${pool.concurso.nomeEspecial}` : ''} · ${money(pool.valorCota)} a cota`;
   const r = data?.resumo;
-  return <Panel title="Conferência do bolão" description={name} action={<div style={{ display: 'flex', gap: 8 }}><button type="button" className="admin-button admin-button-small admin-button-ghost" disabled={loading} onClick={() => void load()}>Conferir de novo</button><button type="button" className="admin-button admin-button-small admin-button-ghost" onClick={onClose}>Fechar</button></div>}>
+  return <Panel title="Conferência do bolão" description={poolCode(pool.id) + ' · ' + name} action={<div style={{ display: 'flex', gap: 8 }}><button type="button" className="admin-button admin-button-small admin-button-ghost" disabled={loading} onClick={() => void load()}>Conferir de novo</button><button type="button" className="admin-button admin-button-small admin-button-ghost" onClick={onClose}>Fechar</button></div>}>
     {loading && !data ? <p className="admin-note">Conferindo…</p> : r && <>
       <div className="admin-mini-stats">
         <span>Cotas pagas <strong>{r.cotasPagas}{r.totalCotas !== null ? ` de ${r.totalCotas}` : ''}</strong></span>
