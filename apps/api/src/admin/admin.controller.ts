@@ -1,4 +1,4 @@
-import { Body, Controller, Delete, Get, Param, ParseUUIDPipe, Patch, Post, Query, UseGuards } from '@nestjs/common';
+import { Header, Body, Controller, Delete, Get, Param, ParseUUIDPipe, Patch, Post, Query, UseGuards } from '@nestjs/common';
 import { AuthUser } from '../auth/auth.utils';
 import { CurrentUser, Roles } from '../auth/auth.decorators';
 import { JwtAuthGuard } from '../auth/jwt-auth.guard';
@@ -7,7 +7,7 @@ import { SuperAdminGuard } from '../auth/superadmin.guard';
 import { AdminService } from './admin.service';
 import { ShareSaleTransferService } from './share-sale-transfer.service';
 import {
-  AdminListQueryDto,
+  AdminListQueryDto, HistoryQueryDto,
   CommissionStatementQueryDto,
   TransferShareSaleDto,
   ApproveAffiliateDto,
@@ -223,8 +223,16 @@ export class AdminController {
 
   @Get('admin/auditoria')
   @Roles('admin') @UseGuards(SuperAdminGuard)
-  audits(@Query() query: AdminListQueryDto) {
-    return this.admin.listAudits(query);
+  @Header('Cache-Control', 'private, no-store')
+  audits(@Query() query: HistoryQueryDto, @CurrentUser() actor: AuthUser) {
+    return this.admin.listAudits(query, actor);
+  }
+
+  @Get('admin/paineis/:id')
+  @Roles('admin') @UseGuards(SuperAdminGuard)
+  @Header('Cache-Control', 'private, no-store')
+  readPanel(@Param('id', ParseUUIDPipe) id: string, @Query() query: AdminListQueryDto, @CurrentUser() actor: AuthUser) {
+    return this.admin.readPanel(id, query, actor);
   }
 
   @Post('admin/lotericas')

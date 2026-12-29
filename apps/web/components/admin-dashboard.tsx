@@ -38,6 +38,7 @@ import { RemittancesView } from './admin-views/remittances-view';
 import { UsersView } from './admin-views/users-view';
 import { OperationView } from './admin-views/operation-view';
 import { PartnersView } from './admin-views/partners-view';
+import { PanelReader } from './admin-views/panel-reader';
 import { AuditView } from './admin-views/audit-view';
 import { SettingsView } from './admin-views/settings-view';
 import { FinanceView } from './admin-views/finance-view';
@@ -47,8 +48,8 @@ import { PromotionsAdminView } from './admin-promotions';
 import { ContractsAdminView } from './admin-contracts';
 
 // Telas que buscam os próprios dados (ou não precisam de lista): o painel não faz a busca genérica para elas.
-const selfLoadingViews = new Set(['contratos', 'ranking', 'relatorios', 'financeiro', 'notas-fiscais', 'carteira', 'cupons', 'conexoes', 'integ-nfse', 'integ-pagamentos', 'integ-caixa', 'crm', 'controle', 'comunicados', 'configuracoes', 'vitrine', 'blog', 'documentos', 'funil', 'depoimentos', 'comissoes']);
-const viewsWithTables = new Set(['concursos', 'boloes', 'jogos', 'cotas', 'recebimentos', 'pagamentos', 'afiliados', 'repasses', 'usuarios', 'operacao', 'comprovantes', 'lotericas', 'auditoria', 'grupos', 'convites']);
+const selfLoadingViews = new Set(['auditoria', 'paineis', 'contratos', 'ranking', 'relatorios', 'financeiro', 'notas-fiscais', 'carteira', 'cupons', 'conexoes', 'integ-nfse', 'integ-pagamentos', 'integ-caixa', 'crm', 'controle', 'comunicados', 'configuracoes', 'vitrine', 'blog', 'documentos', 'funil', 'depoimentos', 'comissoes']);
+const viewsWithTables = new Set(['concursos', 'boloes', 'jogos', 'cotas', 'recebimentos', 'pagamentos', 'afiliados', 'repasses', 'usuarios', 'operacao', 'comprovantes', 'lotericas', 'grupos', 'convites']);
 
 const MONTH_LABELS = ['Janeiro', 'Fevereiro', 'Março', 'Abril', 'Maio', 'Junho', 'Julho', 'Agosto', 'Setembro', 'Outubro', 'Novembro', 'Dezembro'];
 /** Meses (AAAA-MM) de `from` até `to` em relação ao mês atual (Brasília), do mais novo para o mais antigo quando for histórico. */
@@ -259,7 +260,8 @@ function AdminDashboardContent({ testMode }: { testMode: boolean }) {
     if (view === 'operacao') return <OperationView ctx={ctx} />;
     if (view === 'comprovantes') return <ReceiptsView ctx={ctx} />;
     if (view === 'lotericas') return <PartnersView ctx={ctx} />;
-    if (view === 'auditoria') return <AuditView ctx={ctx} />;
+    if (view === 'auditoria') return superAdmin ? <AuditView /> : null;
+    if (view === 'paineis') return superAdmin ? <PanelReader /> : null;
     if (view === 'documentos') return <DocumentsView notify={notify} />;
     if (view === 'funil') return <FunnelView notify={notify} />;
     if (view === 'conexoes') return <ConnectionsView notify={notify} />;

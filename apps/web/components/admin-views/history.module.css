@@ -1,0 +1,65 @@
+.page {
+  display: grid;
+  gap: 1rem;
+  min-width: 0;
+  overflow-wrap: anywhere;
+}
+.page > * {
+  min-width: 0;
+}
+.grid,
+.split {
+  display: grid;
+  gap: 1rem;
+  grid-template-columns: repeat(auto-fit, minmax(min(100%, 240px), 1fr));
+}
+.grid label,
+.grid input,
+.grid select,
+.split > div {
+  min-width: 0;
+  width: 100%;
+}
+.actions {
+  display: flex;
+  gap: 0.7rem;
+  flex-wrap: wrap;
+  align-items: center;
+  margin: 1rem 0;
+}
+.event {
+  padding: 1rem 0;
+  border-bottom: 1px solid #cbd5e1;
+  line-height: 1.65;
+}
+.event summary {
+  cursor: pointer;
+  padding: 0.35rem 0;
+}
+.event time,
+.event small {
+  font-variant-numeric: tabular-nums;
+  color: #485b70;
+}
+.event time {
+  margin-right: 0.7rem;
+}
+.event pre {
+  white-space: pre-wrap;
+  overflow-wrap: anywhere;
+  padding: 1rem;
+  background: #f3f7fa;
+  color: #15334c;
+  max-height: 26rem;
+  overflow: auto;
+  border-radius: 0.7rem;
+  font-size: 0.83rem;
+}
+.event code {
+  user-select: all;
+}
+.page button:focus-visible,
+.page summary:focus-visible {
+  outline: 3px solid #1571b8;
+  outline-offset: 3px;
+}

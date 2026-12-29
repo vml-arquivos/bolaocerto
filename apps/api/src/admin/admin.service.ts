@@ -1,3 +1,5 @@
+import { HistoryQueryDto } from './admin.dto';
+import { readHistory, readPanel, requireOwner } from './history';
 import { poolCodeRange } from '../pools/pool-code';
 import { MODALITY_NAMES } from '../reports/pdf.util';
 import { buildInsights } from './dashboard-insights';
@@ -436,6 +438,7 @@ export class AdminService {
       ...(digits.length >= 3 ? [{ cota: { comprador: { cpf: { contains: digits } } } }] : []),
       { cota: { afiliadoReferencia: { usuario: { nome: { contains: term, mode: 'insensitive' } } } } },
       { cota: { afiliadoReferencia: { codigoAfiliado: { contains: term, mode: 'insensitive' } } } },
+      ...(/^[0-9a-f]{8}-(?:[0-9a-f]{4}-){3}[0-9a-f]{12}$/i.test(term) ? [{id:term},{cotaId:term}] : []),
       { pspTransactionId: { contains: term } },
     ] } : {};
     const where: Prisma.PagamentoWhereInput = { ...(query.status ? { status: query.status as StatusPagamento } : {}), ...(Object.keys(this.dateRange({ de: query.de, ate: query.ate })).length ? { criadoEm: this.dateRange({ de: query.de, ate: query.ate }) } : {}), ...search };
@@ -981,11 +984,17 @@ export class AdminService {
     return { items: items.map((partner) => ({ ...partner, percentualRepasse: partner.percentualRepasse.toFixed(2) })), pagination: { page, pageSize, total, pages: Math.ceil(total / pageSize) } };
   }
 
-  async listAudits(query: AdminListQueryDto = {}) {
-    const { page, pageSize, skip, take } = this.pagination(query);
-    const where: Prisma.AuditoriaEventoWhereInput = { ...(query.status ? { evento: { contains: query.status, mode: 'insensitive' } } : {}), ...(query.busca ? { entidade: { contains: query.busca, mode: 'insensitive' } } : {}), ...(Object.keys(this.dateRange({ de: query.de, ate: query.ate })).length ? { criadoEm: this.dateRange({ de: query.de, ate: query.ate }) } : {}) };
-    const [items, total] = await Promise.all([this.prisma.auditoriaEvento.findMany({ where, include: { ator: { select: { nome: true, email: true } } }, orderBy: { criadoEm: 'desc' }, skip, take }), this.prisma.auditoriaEvento.count({ where })]);
-    return { items, pagination: { page, pageSize, total, pages: Math.ceil(total / pageSize) } };
+  async listAudits(query: HistoryQueryDto, actor: AuthUser) {
+    requireOwner(actor);
+    return readHistory(this.prisma, query, this.pagination(query), this.dateRange(query));
+  }
+
+  async readPanel(id: string, query: AdminListQueryDto, actor: AuthUser) {
+    requireOwner(actor);
+    const result = await readPanel(this.prisma, id, query, this.pagination(query));
+    await this.audit.record(this.prisma, { entidade: 'usuario', entidadeId: id, evento: 'painel.consultado', atorId: actor.id,
+      payloadDepois: { painel: query.modalidade ?? 'conta', nome: result.user.nome, pagina: query.page ?? 1 } });
+    return result;
   }
 
   async createPartner(dto: CreatePartnerLotteryDto, user: AuthUser) {

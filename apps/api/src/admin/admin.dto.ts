@@ -199,6 +199,14 @@ export class AdminListQueryDto {
   papel?: string;
 }
 
+export class HistoryQueryDto extends AdminListQueryDto {
+  @IsOptional() @IsString() @MaxLength(80) entidade?: string;
+  @IsOptional() @IsString() @MaxLength(180) pessoa?: string;
+  @IsOptional() @IsString() @MaxLength(120) pagamento?: string;
+  @IsOptional() @IsIn(['sistema', 'pessoa']) origem?: string;
+  @IsOptional() @IsString() @MaxLength(40) situacao?: string;
+}
+
 export class DashboardQueryDto {
   @IsOptional()
   @IsEnum(['hoje', '7d', '30d', 'mes', 'custom'])

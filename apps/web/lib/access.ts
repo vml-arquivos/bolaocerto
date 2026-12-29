@@ -29,7 +29,6 @@ export const ACCESS_MODULES = [
   { key: 'funil', label: 'Funil de conversão', section: 'Administração' },
   { key: 'documentos', label: 'Documentos (termos e contratos)', section: 'Administração' },
   { key: 'conexoes', label: 'Integrações (nota fiscal, pagamentos, CAIXA)', section: 'Administração' },
-  { key: 'auditoria', label: 'Histórico', section: 'Administração' },
   { key: 'configuracoes', label: 'Configurações', section: 'Administração' },
 ] as const;
 
@@ -52,6 +51,7 @@ export function viewModule(view: string): string | null {
  */
 export function canOpenView(view: string, ctx: { role: string; superadmin: boolean; modules: string[] | null }): boolean {
   if (ctx.superadmin) return true;
+  if (view === 'auditoria' || view === 'paineis') return false;
   if (ctx.modules) {
     const key = viewModule(view);
     return key ? ctx.modules.includes(key) : ctx.role === 'admin';

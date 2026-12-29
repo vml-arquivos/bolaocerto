@@ -48,6 +48,7 @@ const groups = [
       ['funil', 'Funil de conversão', 'FC'],
       ['conexoes', 'Integrações', 'CX'],
       ['auditoria', 'Histórico', 'HI'],
+      ['paineis', 'Visualizar painéis', 'VP'],
       ['configuracoes', 'Configurações', 'CF'],
     ],
   },

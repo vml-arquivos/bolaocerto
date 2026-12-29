@@ -26,7 +26,6 @@ export const ACCESS_MODULES = [
   { key: 'funil', label: 'Funil de conversão', section: 'Administração' },
   { key: 'documentos', label: 'Documentos (termos e contratos)', section: 'Administração' },
   { key: 'conexoes', label: 'Integrações (nota fiscal, pagamentos, CAIXA)', section: 'Administração' },
-  { key: 'auditoria', label: 'Histórico', section: 'Administração' },
   { key: 'configuracoes', label: 'Configurações', section: 'Administração' },
 ] as const;
 

@@ -32,7 +32,7 @@ describe('Acesso por função', () => {
     const reflector = { getAllAndOverride: () => roles } as any;
     const access = { customModules: jest.fn(async (id: string) => custom[id] ?? null) } as any;
     const ctx = { getHandler: () => null, getClass: () => null, switchToHttp: () => ({ getRequest: () => ({ user, method, route: { path }, path }) }) } as any;
-    return { roles: new RolesGuard(reflector, access).canActivate(ctx), superGuard: () => new SuperAdminGuard(access).canActivate(ctx) };
+    return { get roles(){return new RolesGuard(reflector, access).canActivate(ctx)}, superGuard: () => new SuperAdminGuard(access).canActivate(ctx) };
   }
 
   it('sem personalização vale só o perfil, como antes', async () => {
@@ -53,7 +53,12 @@ describe('Acesso por função', () => {
 
   it('área da conta principal só abre para quem recebeu a função', async () => {
     await expect(guard({}, ['admin'], comum, 'GET', '/api/v1/admin/auditoria').superGuard()).rejects.toThrow(ForbiddenException);
-    await expect(guard({ a2: ['auditoria'] }, ['admin'], comum, 'GET', '/api/v1/admin/auditoria').superGuard()).resolves.toBe(true);
+    await expect(guard({ a2: ['auditoria'] }, ['admin'], comum, 'GET', '/api/v1/admin/auditoria').superGuard()).rejects.toThrow(ForbiddenException);
+    expect(ACCESS_KEYS).not.toContain('auditoria');
+    for (const path of ['admin/auditoria', 'admin/paineis/:id']) {
+      await expect(guard({}, ['admin'], principal, 'GET', path).superGuard()).resolves.toBe(true);
+      await expect(guard({ a2: [...ACCESS_KEYS] }, ['admin'], comum, 'GET', path).superGuard()).rejects.toThrow(ForbiddenException);
+    }
     // Exclusão definitiva de cota não é função liberável: segue só da conta principal.
     await expect(guard({ a2: [...ACCESS_KEYS] }, ['admin'], comum, 'DELETE', '/api/v1/admin/cotas/:id/definitivo').superGuard()).rejects.toThrow(ForbiddenException);
   });
