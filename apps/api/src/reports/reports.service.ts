@@ -1,5 +1,5 @@
 import { PROOF_TYPES } from '../attachments/proof';
-import { poolCode } from '../pools/pool-code';
+import { poolCode, poolCodeRange } from '../pools/pool-code';
 import { BadRequestException, Injectable, NotFoundException } from '@nestjs/common';
 import { Prisma, StatusComissao, StatusCota, StatusNotaFiscal, StatusPagamento, MetodoPagamento } from '@prisma/client';
 import { AuthUser } from '../auth/auth.utils';
@@ -17,6 +17,7 @@ export interface PdfSpec { title: string; subtitle?: string; kpis?: PdfKpi[]; se
 const NAMES: Record<string, string> = { pix: 'Pix', boleto: 'Boleto', cartao: 'Cartão', pix_automatico: 'Pix Automático', manual: 'Manual' };
 const pick = (columns: Column[], keys: string[], sums: string[] = []): Column[] => keys.map((key) => { const column = columns.find((item) => item.key === key); if (!column) throw new Error(`coluna ${key} inexistente`); return sums.includes(key) ? { ...column, sum: true } : column; });
 
+interface Preview { preview:true; title:string; filters:string[]; sections:PdfSection[]; kpis?:PdfKpi[] }
 export interface ReportFile { filename: string; contentType: string; buffer: Buffer }
 const PAID_STATUSES: StatusCota[] = [StatusCota.paga, StatusCota.registrada, StatusCota.apurada, StatusCota.premiada];
 
@@ -102,9 +103,20 @@ export class ReportsService {
     return range.gte || range.lte ? range : undefined;
   }
 
+  private person(query:ReportQueryDto):Prisma.CotaWhereInput {
+    const term=query.busca?.trim();
+    if(!term) return {};
+    const code=poolCodeRange(term);
+    if(code)return {bolaoId:code};
+    const field={contains:term,mode:'insensitive' as const};
+    return {OR:[{titularNome:field},{comprador:{nome:field}},{comprador:{email:field}},
+      {pagamento:{pspTransactionId:field}}, {afiliadoReferencia:{usuario:{nome:field}}},
+      ...(/^[a-f0-9]{8}-(?:[a-f0-9]{4}-){3}[a-f0-9]{12}$/i.test(term) ? [{id:term},{pagamento:{id:term}}] : [])]};
+  }
+
   private salesWhere(query: ReportQueryDto): Prisma.CotaWhereInput {
     const range = this.range(query);
-    const and: Prisma.CotaWhereInput[] = [];
+    const and: Prisma.CotaWhereInput[] = query.busca?[this.person(query)]:[];
     if (query.statusPagamento === 'sem_pagamento') and.push({ pagamento: null });
     else if (query.statusPagamento) and.push({ pagamento: { status: query.statusPagamento as StatusPagamento } });
     return {
@@ -121,6 +133,7 @@ export class ReportsService {
     const payment = share.pagamento;
     const expired = share.status === StatusCota.reservada && share.expiraReservaEm !== null && share.expiraReservaEm < new Date();
     return {
+      cotaId: share.id, pagamentoId: payment?.id ?? null, comprador: share.comprador.nome,
       criadoEm: share.criadoEm,
       modalidade: share.bolao.concurso.modalidade,
       concurso: share.bolao.concurso.numeroConcurso,
@@ -151,9 +164,18 @@ export class ReportsService {
     };
   }
 
-  private async deliver(admin: AuthUser, tipo: string, query: ReportQueryDto, base: string, sheets: Sheet[], pdf?: PdfSpec): Promise<ReportFile | { json: true }> {
+  private async deliver(admin: AuthUser, tipo: string, query: ReportQueryDto, base: string, sheets: Sheet[], pdf?: PdfSpec): Promise<ReportFile | Preview | { json: true }> {
     const format = query.formato ?? 'json';
     if (format === 'json') return { json: true };
+    if (query.previa === '1') {
+      // Mesmos dados e limites do arquivo. Nenhuma geração binária ou evento de exportação.
+      const sections = format === 'pdf' && pdf ? pdf.sections : (format === 'csv' ? sheets.slice(0, 1) : sheets)
+        .map(sheet => ({ title: sheet.name, columns: sheet.columns, rows: sheet.rows }));
+      return { preview:true, title:pdf?.title ?? base, filters:this.describeFilters(query),
+        kpis:format === 'pdf' ? pdf?.kpis : undefined,
+        sections:sections.map(section=>({...section,rows:section.rows.map(row=>
+          Object.fromEntries(section.columns.map(col=>[col.key,row[col.key]])))})) };
+    }
     const stamp = new Date().toISOString().slice(0, 10);
     const total = sheets.reduce((sum, sheet) => sum + sheet.rows.length, 0);
     await this.audit.record(this.prisma, { entidade: 'relatorio', entidadeId: admin.id, evento: 'relatorio.exportado', atorId: admin.id, payloadDepois: { tipo, formato: format, filtros: { ...query }, linhas: total } as unknown as Prisma.InputJsonValue });
@@ -177,6 +199,8 @@ export class ReportsService {
     const out: string[] = [];
     const brDate = (value: string) => value.split('-').reverse().join('/');
     if (query.de || query.ate) out.push(`Período: ${query.de ? brDate(query.de) : 'início'} a ${query.ate ? brDate(query.ate) : 'hoje'}`);
+    if (query.situacaoBolao) out.push(query.situacaoBolao==='andamento'?'Bolões em andamento':'Bolões encerrados');
+    if (query.busca?.trim()) out.push('Busca: '+query.busca.trim());
     if (query.status) out.push(`Cota: ${query.status}`);
     if (query.statusPagamento) out.push(`Pagamento: ${query.statusPagamento.replace('_', ' ')}`);
     if (query.metodo) out.push(`Forma: ${NAMES[query.metodo] ?? query.metodo}`);
@@ -271,9 +295,11 @@ export class ReportsService {
   }
 
   /** Controle de cotas por bolão: vendidas, pagas, aguardando, livres, participantes e receita. */
-  async pools(query: ReportQueryDto, admin?: AuthUser): Promise<Row[] | ReportFile | { json: true }> {
+  async pools(query: ReportQueryDto, admin?: AuthUser): Promise<Row[] | ReportFile | Preview | { json: true }> {
     const range = this.range(query);
-    const pools = await this.prisma.bolao.findMany({ where: { ...(range ? { criadoEm: range } : {}) }, include: { concurso: true, grupo: { select: { nome: true } } }, orderBy: { criadoEm: 'desc' }, take: this.limit(query) > 500 ? 3000 : 300 });
+    const pools = await this.prisma.bolao.findMany({ where: { ...(range ? { criadoEm: range } : {}),
+      ...(query.bolaoId?{id:query.bolaoId}:{}),
+      ...(query.situacaoBolao?{status:query.situacaoBolao==='andamento'?{in:['rascunho','aberto']}:{notIn:['rascunho','aberto']}}:{}) }, include: { concurso: true, grupo: { select: { nome: true } } }, orderBy: { criadoEm: 'desc' }, take: this.limit(query) > 500 ? 3000 : 300 });
     const ids = pools.map((pool) => pool.id);
     const grouped = await this.prisma.cota.groupBy({ by: ['bolaoId', 'status'], where: { bolaoId: { in: ids } }, _sum: { quantidade: true, valorPago: true } });
     const buyers = await this.prisma.cota.findMany({ where: { bolaoId: { in: ids }, status: { in: PAID_STATUSES } }, select: { bolaoId: true, compradorId: true } });
@@ -351,12 +377,12 @@ export class ReportsService {
     const full = true; // painel exclusivo do administrador: CPF completo, sem máscara
     const range = this.range(query);
     const shares = await this.prisma.cota.findMany({
-      where: { ...(range ? { criadoEm: range } : {}), ...(query.bolaoId ? { bolaoId: query.bolaoId } : {}), OR: [{ status: StatusCota.reservada }, { status: StatusCota.cancelada, OR: [{ pagamento: null }, { pagamento: { status: { not: StatusPagamento.confirmado } } }] }] },
+      where: { ...(range ? { criadoEm: range } : {}), ...(query.bolaoId ? { bolaoId: query.bolaoId } : {}), AND:[this.person(query)], OR: [{ status: StatusCota.reservada }, { status: StatusCota.cancelada, OR: [{ pagamento: null }, { pagamento: { status: { not: StatusPagamento.confirmado } } }] }] },
       include: SHARE_INCLUDE,
       orderBy: { criadoEm: 'desc' },
       take: this.limit(query),
     });
-    const orphans = await this.prisma.cota.findMany({ where: { status: { in: [StatusCota.cancelada, StatusCota.estornada] }, pagamento: { status: StatusPagamento.confirmado } }, include: SHARE_INCLUDE, orderBy: { criadoEm: 'desc' }, take: 500 });
+    const orphans = await this.prisma.cota.findMany({ where: { AND:[this.person(query)], ...(range?{criadoEm:range}:{}), ...(query.bolaoId?{bolaoId:query.bolaoId}:{}), status: { in: [StatusCota.cancelada, StatusCota.estornada] }, pagamento: { status: StatusPagamento.confirmado } }, include: SHARE_INCLUDE, orderBy: { criadoEm: 'desc' }, take: 500 });
     const rows = sortReportRows(shares.map((share) => this.shareRow(share, full)), query.ordem);
     const orphanRows = orphans.map((share) => ({ ...this.shareRow(share, full), situacao: 'Pago sem cota — estornar ao participante' }));
     const columns: Column[] = [...SALES_COLUMNS.slice(0, 26)];
@@ -521,7 +547,7 @@ export class ReportsService {
         ...(range ? { criadoEm: range } : {}),
         ...(query.statusPagamento && query.statusPagamento !== 'sem_pagamento' ? { status: query.statusPagamento as StatusPagamento } : {}),
         ...(query.metodo ? { metodo: query.metodo as MetodoPagamento } : {}),
-        ...(query.bolaoId || query.afiliadoId ? { cota: { ...(query.bolaoId ? { bolaoId: query.bolaoId } : {}), ...(query.afiliadoId ? { afiliadoReferenciaId: query.afiliadoId } : {}) } } : {}),
+        ...(query.bolaoId || query.afiliadoId || query.busca ? { cota: { AND:[this.person(query)], ...(query.bolaoId ? { bolaoId: query.bolaoId } : {}), ...(query.afiliadoId ? { afiliadoReferenciaId: query.afiliadoId } : {}) } } : {}),
       },
       include: { notaFiscal: true, cota: { include: { comprador: true, bolao: { include: { concurso: true, grupo: { select: { nome: true } } } }, afiliadoReferencia: { include: { usuario: { select: { nome: true } } } }, comissao: true } } },
       orderBy: { criadoEm: 'desc' },
@@ -532,7 +558,7 @@ export class ReportsService {
       const commission = item.cota.comissao && item.cota.comissao.status !== StatusComissao.cancelada ? Number(item.cota.comissao.valor) : 0;
       return {
         criadoEm: item.criadoEm,
-        confirmadoEm: item.confirmadoEm,
+        cotaId:item.cotaId, pagamentoId:item.id, comprador:item.cota.comprador.nome, confirmadoEm: item.confirmadoEm,
         participante: item.cota.titularNome,
         cpf: full ? formatCpf(item.cota.titularCpf) : maskCpf(item.cota.titularCpf),
         email: item.cota.comprador.email,
@@ -596,7 +622,7 @@ export class ReportsService {
     const full = true; // painel exclusivo do administrador: CPF completo, sem máscara
     const range = this.range(query);
     const notes = await this.prisma.notaFiscal.findMany({
-      where: { ...(range ? { criadoEm: range } : {}), ...(query.statusNota ? { status: query.statusNota as StatusNotaFiscal } : {}) },
+      where: { ...(range ? { criadoEm: range } : {}), ...(query.statusNota ? { status: query.statusNota as StatusNotaFiscal } : {}), ...(query.busca?{pagamento:{cota:this.person(query)}}:{}) },
       include: { pagamento: { include: { cota: { include: { comprador: true, bolao: { include: { concurso: true } } } } } } },
       orderBy: { criadoEm: 'desc' },
       take: this.limit(query),
@@ -604,7 +630,7 @@ export class ReportsService {
     const rows: Row[] = notes.map((note) => {
       const iss = note.issPct ? round2(Number(note.valor) * Number(note.issPct) / 100) : null;
       return {
-        criadoEm: note.criadoEm, emitidaEm: note.emitidaEm, status: note.status, origem: note.origem, numero: note.numero,
+        cotaId:note.pagamento.cotaId, pagamentoId:note.pagamentoId, comprador:note.pagamento.cota.comprador.nome, criadoEm: note.criadoEm, emitidaEm: note.emitidaEm, status: note.status, origem: note.origem, numero: note.numero,
         participante: note.pagamento.cota.titularNome, cpf: full ? formatCpf(note.pagamento.cota.titularCpf) : maskCpf(note.pagamento.cota.titularCpf), email: note.pagamento.cota.comprador.email,
         codigoBolao: poolCode(note.pagamento.cota.bolaoId), bolaoId: note.pagamento.cota.bolaoId, modalidade: note.pagamento.cota.bolao.concurso.modalidade, concurso: note.pagamento.cota.bolao.concurso.numeroConcurso,
         valorNota: Number(note.valor), issPct: note.issPct ? Number(note.issPct) : null, issEstimado: iss, taxaAdmin: Number(note.pagamento.valorTaxaAdmin),
@@ -620,7 +646,7 @@ export class ReportsService {
       { key: 'valorNota', header: 'Valor da nota', type: 'money' }, { key: 'issPct', header: 'ISS %', width: 8 }, { key: 'issEstimado', header: 'ISS estimado', type: 'money' }, { key: 'taxaAdmin', header: 'Taxa de administração do pagamento', type: 'money', width: 22 },
       { key: 'cobranca', header: 'ID da cobrança', width: 28 }, { key: 'notaId', header: 'ID da nota (Cora)', width: 28 }, { key: 'pdf', header: 'PDF', width: 40 }, { key: 'erro', header: 'Erro', width: 40 }, { key: 'observacao', header: 'Observação', width: 30 },
     ];
-    const pendingCount = await this.prisma.pagamento.count({ where: { status: StatusPagamento.confirmado, notaFiscal: null, ...(range ? { confirmadoEm: range } : {}) } });
+    const pendingCount = await this.prisma.pagamento.count({ where: { status: StatusPagamento.confirmado, notaFiscal: null, ...(query.busca?{cota:this.person(query)}:{}), ...(range ? { confirmadoEm: range } : {}) } });
     const pdf: PdfSpec = {
       title: 'Relatório de notas fiscais de serviço',
       subtitle: 'Notas emitidas sobre a taxa de administração da plataforma.',

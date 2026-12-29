@@ -1,8 +1,11 @@
-import { IsIn, IsOptional, IsUUID, Matches } from 'class-validator';
+import { IsIn, IsString, MaxLength, IsOptional, IsUUID, Matches } from 'class-validator';
 
 const DATE = /^\d{4}-\d{2}-\d{2}$/;
 
 export class ReportQueryDto {
+  @IsOptional() @IsIn(['1']) previa?: string;
+  @IsOptional() @IsString() @MaxLength(140) busca?: string;
+  @IsOptional() @IsIn(['andamento','encerrados']) situacaoBolao?: string;
   @IsOptional() @Matches(DATE, { message: 'Use a data no formato AAAA-MM-DD.' }) de?: string;
   @IsOptional() @Matches(DATE, { message: 'Use a data no formato AAAA-MM-DD.' }) ate?: string;
   @IsOptional() @IsIn(['reservada', 'paga', 'registrada', 'apurada', 'premiada', 'cancelada', 'estornada']) status?: string;

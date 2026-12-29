@@ -188,3 +188,32 @@ describe('Ficha individual por código BL', () => {
     }
   });
 });
+
+describe('Prévia e filtros dos relatórios V117',()=>{
+ it.each(['pdf','xlsx','csv'] as const)('confere %s sem gerar arquivo ou registrar download',async formato=>{
+   const {reports,prisma,audit}=service([share()]);
+   const query={formato,previa:'1',busca:'Maria',statusPagamento:'confirmado',de:'2026-11-16',ate:'2026-11-16'};
+   const result=await reports.sales(query,admin);
+   if(!('preview' in result))throw new Error('Formato de prévia ausente');
+   expect(result.sections[0]?.rows[0]?.participante).toBe('Maria Souza');
+   expect(result.sections[0]?.rows[0]).not.toHaveProperty('pagamentoId');
+   expect(result).not.toHaveProperty('buffer');
+   expect(audit.record).not.toHaveBeenCalled();
+   expect(prisma.cota.findMany.mock.calls[0][0].where.criadoEm.gte.toISOString()).toBe('2026-11-16T03:00:00.000Z');
+   await reports.sales({...query,previa:undefined},admin);
+   expect(prisma.cota.findMany.mock.calls[0][0]).toEqual(prisma.cota.findMany.mock.calls[1][0]);
+   expect(audit.record).toHaveBeenCalledTimes(1);
+ });
+ it('filtra por BL completo antes de limitar os resultados',async()=>{
+   const {reports,prisma}=service([]);
+   await reports.sales({busca:'BL-AAAAAAAA-BBBB'},admin);
+   expect(prisma.cota.findMany.mock.calls[0][0].where.AND[0].bolaoId.gte).toBe('aaaaaaaa-bbbb-0000-0000-000000000000');
+ });
+ it('usa a situação do bolão na tela e na exportação',async()=>{
+   const findMany=jest.fn().mockResolvedValue([]);
+   const db={bolao:{findMany},cota:{groupBy:async()=>[],findMany:async()=>[]}};
+   const svc=new ReportsService(db as never,{} as never);
+   for(const f of ['json','xlsx'] as const)await svc.pools({formato:f,previa:'1',situacaoBolao:'encerrados'},admin);
+   for(const [params] of findMany.mock.calls)expect(params.where.status.notIn).toEqual(['rascunho','aberto']);
+ });
+});

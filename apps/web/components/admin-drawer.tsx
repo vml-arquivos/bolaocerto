@@ -22,6 +22,7 @@ export function AdminDrawer({ title, subtitle, onClose, children, actions, size 
         <button type="button" className="admin-drawer-back" onClick={onClose} aria-label="Voltar">‹ <span>Voltar</span></button>
         <div className="admin-drawer-title"><h2>{title}</h2>{subtitle && <p>{subtitle}</p>}</div>
         {actions && <div className="admin-drawer-actions">{actions}</div>}
+      <button type="button" className="admin-button admin-button-small" aria-label="Fechar ficha" onClick={onClose}>Fechar ×</button>
       </header>
       <div className="admin-drawer-body">{children}</div>
     </aside>

@@ -1,6 +1,7 @@
 'use client';
 
-import { useMemo, useState } from 'react';
+import { ReviewDialog } from './review-dialog';
+import { useEffect, useMemo, useState } from 'react';
 import { authenticatedFetch } from '../lib/client-api';
 import { ShareMenu } from './share-menu';
 
@@ -65,8 +66,32 @@ export async function printDocument(path: string, fallbackName = 'documento') {
  * Botões de um documento: Ver (abre na tela), Baixar e Imprimir — sempre na própria linha, sem abrir detalhe.
  * `extra` acrescenta outro formato (ex.: XML da nota).
  */
+function FileReaderPanel({path,name,close}:{path:string;name:string;close:()=>void}){
+ const [file,setFile]=useState<Loaded|null>(null),[xml,setXml]=useState(''),[error,setError]=useState('');
+ useEffect(()=>{
+ let active=true,url='';
+ void load(path,name).then(async data=>{
+ if(!active){URL.revokeObjectURL(data.url);return}
+ url=data.url;
+ if(['application/xml','text/xml'].includes(data.type)){
+ const text=await (await fetch(data.url)).text();
+ if(active)setXml(text);
+ }
+ if(active)setFile(data)
+ }).catch(()=>{if(active)setError('Não foi possível abrir o documento. Feche e tente novamente.')});
+ return ()=>{active=false;if(url)URL.revokeObjectURL(url)}
+ },[path,name]);
+ const embedded=file?.type==='application/pdf'||['image/jpeg','image/png','image/webp','image/gif'].includes(file?.type??'');
+ return <ReviewDialog title={name} close={close}>{error?<p role="alert">{error}</p>:!file?<p role="status">Abrindo documento…</p>:<>
+ <div className="admin-row-actions" style={{marginBottom:12}}>
+ <a className="admin-button" href={file.url} download={file.name}>Baixar arquivo</a>
+ {embedded&&<a className="admin-button" href={file.url} target="_blank" rel="noopener noreferrer">Abrir em nova aba</a>}</div>
+ {file.type==='application/pdf'?<iframe title={name} src={file.url}/>:embedded?<img alt={name} src={file.url}/>:xml?<pre>{xml}</pre>:<p>Prévia indisponível para este tipo de arquivo. Use Baixar arquivo.</p>}
+ </>}</ReviewDialog>
+}
 export function DocActions({ path, name, variant = 'admin', extra, onError, share = true }: { path: string; name: string; variant?: 'admin' | 'site'; extra?: { label: string; path: string; name: string }; onError?: (message: string) => void; share?: boolean }) {
   const [busy, setBusy] = useState('');
+  const [viewing,setViewing]=useState<{path:string;name:string}|null>(null);
   const base = variant === 'admin' ? 'admin-button admin-button-small' : 'button button-secondary button-small';
   async function act(kind: string, fn: () => Promise<void>) {
     setBusy(kind);
@@ -75,7 +100,9 @@ export function DocActions({ path, name, variant = 'admin', extra, onError, shar
     finally { setBusy(''); }
   }
   return <div className="doc-actions" role="group" aria-label={`Ações do documento ${name}`}>
-    <button type="button" className={`${base} doc-view`} disabled={Boolean(busy)} onClick={() => void act('ver', () => viewDocument(path, name))} title="Abrir na tela">{busy === 'ver' ? 'Abrindo…' : 'Ver'}</button>
+    <button type="button" className={`${base} doc-view`} disabled={Boolean(busy)} onClick={() => setViewing({path,name})} title="Visualizar sem sair da tela">{variant==='site'?'Ver':'Visualizar'}</button>
+    {viewing&&<FileReaderPanel {...viewing} close={()=>setViewing(null)}/>}
+    {extra&&<button type="button" className={base} onClick={()=>setViewing(extra)}>Ver {extra.label}</button>}
     <button type="button" className={`${base} doc-download`} disabled={Boolean(busy)} onClick={() => void act('baixar', () => downloadDocument(path, name))} title="Salvar no aparelho">{busy === 'baixar' ? 'Baixando…' : 'Baixar'}</button>
     <button type="button" className={`${base} doc-print`} disabled={Boolean(busy)} onClick={() => void act('imprimir', () => printDocument(path, name))} title="Imprimir direto">{busy === 'imprimir' ? 'Preparando…' : 'Imprimir'}</button>
     {share && <ShareMenu variant={variant} title={name} text={`Segue o documento: ${name}`} getFile={() => loadDocumentFile(path, name)} />}

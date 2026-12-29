@@ -1,5 +1,8 @@
 'use client';
+import { SaleReview } from './sale-review';
 
+import {ReportReview} from './report-review';
+import {periodRange} from '../lib/periods';
 import { poolCode } from '../lib/pool-code';
 import { FormEvent, Fragment, ReactNode, useCallback, useEffect, useRef, useState } from 'react';
 import { concursoNo } from '../lib/contest';
@@ -46,7 +49,9 @@ async function download(path: string) {
 }
 
 const noteText = (note: Rec) => [note.participante, note.email, note.numero, note.status, note.origem, note.referencia, note.erro].filter(Boolean).join(' ');
-const docText = (row: Rec) => Object.values(row).filter((value) => typeof value === 'string' || typeof value === 'number').join(' ');
+const normalizedDoc=(s:string)=>s.normalize('NFD').replace(/[\u0300-\u036f]/g,'').toLowerCase();
+const matchesDocument=(row:Rec,q:string)=>normalizedDoc(q).split(/\s+/).every(word=>normalizedDoc(docText(row)).includes(word));
+const docText = (row: Rec) => [row.numero,row.participante,row.tomador,row.email,row.codigoBolao,row.modalidade,row.concurso,row.valor,row.metodo,row.status,row.cotaId].join(' ');
 
 
 function Panel({ title, description, action, children }: { title: string; description?: string; action?: ReactNode; children: ReactNode }) {
@@ -67,7 +72,7 @@ function Empty({ text }: { text: string }) {
 /* -------------------------------------------------------------------------- */
 
 type Tab = 'resumo' | 'vendas' | 'pagamentos' | 'nao-pagos' | 'comissoes' | 'notas-fiscais' | 'boloes' | 'recibos' | 'arquivos-notas';
-const TABS: Array<[Tab, string]> = [['resumo', 'Resumo financeiro'], ['vendas', 'Vendas de cotas'], ['pagamentos', 'Pagamentos'], ['nao-pagos', 'Quem não pagou'], ['comissoes', 'Comissões'], ['notas-fiscais', 'Notas fiscais'], ['boloes', 'Por bolão'], ['recibos', 'Recibos (baixar)'], ['arquivos-notas', 'Notas em PDF/XML (baixar)']];
+const TABS: Array<[Tab, string]> = [['resumo', 'Resumo financeiro'], ['vendas', 'Vendas de cotas'], ['pagamentos', 'Pagamentos'], ['nao-pagos', 'Quem não pagou'], ['comissoes', 'Comissões'], ['notas-fiscais', 'Notas fiscais'], ['boloes', 'Por bolão'], ['recibos', 'Recibos'], ['arquivos-notas', 'Arquivos fiscais']];
 /** Abas de documentos: listam pelo período e baixam um a um ou todos num .zip. */
 const DOC_PATH: Partial<Record<Tab, string>> = { recibos: '/api/v1/admin/downloads/recibos', 'arquivos-notas': '/api/v1/admin/downloads/notas' };
 /** Ordem de cada aba quando ela abre: vendas e pagamentos separados por bolão; notas por data; o resto por nome. */
@@ -141,6 +146,12 @@ export function ReportsView() {
   const [afiliadoId, setAfiliadoId] = useState('');
   const [month, setMonth] = useState('');
   const [ordem, setOrdem] = useState(() => DEFAULT_ORDER[tab] ?? 'nome');
+  const [review,setReview]=useState<{path:string;id:string}|null>(null);
+  const [term,setTerm]=useState('');
+  const [lookup,setLookup]=useState('');
+  const [situation,setSituation]=useState('');
+  const [method,setMethod]=useState('');
+  const [noteState,setNoteState]=useState('');
   const [poolStatus, setPoolStatus] = useState('');
   const [pools, setPools] = useState<Rec[]>([]);
   const [affiliates, setAffiliates] = useState<Rec[]>([]);
@@ -175,20 +186,25 @@ export function ReportsView() {
 
   const query = useCallback((extra: Record<string, string> = {}) => {
     const params = new URLSearchParams(extra);
+    if (lookup && ['vendas','nao-pagos','pagamentos','notas-fiscais'].includes(tab)) params.set('busca',lookup);
+    if (tab==='boloes'&&poolStatus)params.set('situacaoBolao',poolStatus);
+    if (['vendas','pagamentos'].includes(tab)&&situation)params.set('statusPagamento',situation);
+    if (tab==='pagamentos'&&method)params.set('metodo',method);
+    if (tab==='notas-fiscais'&&noteState)params.set('statusNota',noteState);
     if (de) params.set('de', de);
     if (ate) params.set('ate', ate);
     if (status && tab === 'vendas') params.set('status', status);
-    if (bolaoId && POOL_FILTER_TABS.includes(tab)) params.set('bolaoId', bolaoId);
+    if (bolaoId && (POOL_FILTER_TABS.includes(tab)||tab==='boloes')) params.set('bolaoId', bolaoId);
     if (afiliadoId && AFFILIATE_FILTER_TABS.includes(tab)) params.set('afiliadoId', afiliadoId);
     if (ordem && tab !== 'resumo' && tab !== 'comissoes' && !DOC_PATH[tab]) params.set('ordem', ordem);
     return params.toString();
-  }, [de, ate, status, tab, bolaoId, afiliadoId, ordem]);
+  }, [de, ate, status, tab, bolaoId, afiliadoId, ordem,lookup,poolStatus,situation,method,noteState]);
 
   const sequence = useRef(0);
   const [updatedAt, setUpdatedAt] = useState<Date | null>(null);
   const load = useCallback(async (quiet = false) => {
     const id = ++sequence.current;
-    if (!quiet) setLoading(true);
+    if (!quiet) { setLoading(true);setData(null);setList([]); }
     setError('');
     try {
       const result = await api(`${DOC_PATH[tab] ?? `/api/v1/admin/relatorios/${tab}`}?${query()}`);
@@ -200,19 +216,20 @@ export function ReportsView() {
   }, [tab, query]);
   useEffect(() => { void load(); return () => { sequence.current++; }; }, [load]);
   useEffect(() => {
-    const refresh = () => { if (document.visibilityState === 'visible' && !exporting) void load(true); };
+    const refresh = () => { if (document.visibilityState === 'visible' && !exporting && !review) void load(true); };
     const timer = window.setInterval(refresh, 15000);
     window.addEventListener('focus', refresh);
     return () => { clearInterval(timer); window.removeEventListener('focus', refresh); };
-  }, [load, exporting]);
+  }, [load, exporting, review]);
 
   async function exportFile(path: string, format: 'csv' | 'xlsx' | 'pdf', key: string) {
     setExporting(`${key}-${format}`); setError('');
-    try { await download(`${path}${path.includes('?') ? '&' : '?'}${query({ formato: format })}`); }
+    try { await download(`${path}${path.includes('?') ? '&' : '?'}${path.includes('/relatorios/boloes/')?'formato='+format:query({ formato: format })}`); }
     catch (failure) { setError(failure instanceof Error ? failure.message : 'Falha ao exportar.'); }
     finally { setExporting(''); }
   }
   const ExportButtons = ({ path, id }: { path: string; id: string }) => <div className="admin-row-actions">
+    <button className="admin-button admin-button-small admin-button-primary" disabled={Boolean(exporting)} onClick={()=>setReview({path,id})}>Prévia</button>
     <button className="admin-button admin-button-small admin-button-secondary" disabled={Boolean(exporting)} onClick={() => void exportFile(path, 'pdf', id)}>{exporting === `${id}-pdf` ? 'Gerando…' : 'PDF'}</button>
     <button className="admin-button admin-button-small" disabled={Boolean(exporting)} onClick={() => void exportFile(path, 'xlsx', id)}>{exporting === `${id}-xlsx` ? 'Gerando…' : 'Baixar planilha (XLSX)'}</button>
     <button className="admin-button admin-button-small admin-button-ghost" disabled={Boolean(exporting)} onClick={() => void exportFile(path, 'csv', id)}>{exporting === `${id}-csv` ? 'Gerando…' : 'CSV'}</button>
@@ -220,12 +237,12 @@ export function ReportsView() {
 
   async function exportZip(path: string, key: string, withPeriod = true) {
     setExporting(`${key}-zip`); setError('');
-    try { await download(withPeriod ? `${path}?${query()}` : path); }
+    try { await download(withPeriod ? `${path}?${query(docsPage.query.trim()?{busca:docsPage.query.trim()}:{})}` : path); }
     catch (failure) { setError(failure instanceof Error ? failure.message : 'Falha ao baixar.'); }
     finally { setExporting(''); }
   }
   const brDay = (value: string) => value.split('-').reverse().join('/');
-  const periodLabel = de || ate ? `${de ? brDay(de) : 'início'} a ${ate ? brDay(ate) : 'hoje'}` : 'últimos 30 dias';
+  const periodLabel = DOC_PATH[tab] && ate && !de ? '30 dias até '+brDay(ate) : de || ate ? `${de ? brDay(de) : 'início'} a ${ate ? brDay(ate) : 'hoje'}` : 'últimos 30 dias';
 
   const summary = tab === 'resumo' ? data : null;
   const rows: Rec[] = tab === 'vendas' || tab === 'nao-pagos' || tab === 'comissoes' || tab === 'pagamentos' || tab === 'notas-fiscais' ? (data?.linhas ?? []) : [];
@@ -235,18 +252,27 @@ export function ReportsView() {
 
   return <>
     <div className="admin-page-heading"><div><h1>Relatórios</h1></div></div>
+    {review&&<ReportReview downloadError={error} url={review.path+'?'+(review.path.includes('/relatorios/boloes/')?'':query())} fetcher={authFetch} busy={!!exporting} close={()=>setReview(null)} download={format=>exportFile(review.path,format,review.id)}/>}
+    <div className="admin-row-actions" style={{marginBottom:12}}>
+    {([['hoje','Hoje'],['7d','Últimos 7 dias'],['mes','Este mês'],['mes_passado','Mês passado']] as const).map(([key,text])=><button key={key} className="admin-button admin-button-small" onClick={()=>{const r=periodRange(key,'','');setMonth('');setDe(r.de??'');setAte(r.ate??'')}}>{text}</button>)}
+    {['vendas','nao-pagos','pagamentos','notas-fiscais'].includes(tab)&&<form className="admin-row-actions" onSubmit={e=>{e.preventDefault();setLookup(term.trim())}}><label className="admin-field">Pessoa ou transação<input type="search" placeholder="Nome, e-mail, ID ou código BL" value={term} maxLength={140} onChange={e=>{setTerm(e.target.value);if(!e.target.value)setLookup('')}}/></label><button className="admin-button" type="submit">Buscar</button></form>}
+    </div>
     <div className="admin-toolbar"><div className="admin-toolbar-filters">
-      <label className="admin-field"><span>De</span><input type="date" value={de} onChange={(event) => setDe(event.target.value)} /></label>
-      <label className="admin-field"><span>Até</span><input type="date" value={ate} onChange={(event) => setAte(event.target.value)} /></label>
+      <label className="admin-field"><span>De</span><input type="date" value={de} onChange={(event) => {setMonth('');setDe(event.target.value)}} /></label>
+      <label className="admin-field"><span>Até</span><input type="date" value={ate} onChange={(event) => {setMonth('');setAte(event.target.value)}} /></label>
+      {['vendas','pagamentos'].includes(tab)&&<label className="admin-field">Pagamento<select value={situation} onChange={e=>setSituation(e.target.value)}><option value="">Todos</option>{['pendente','confirmado','falhou','estornado'].map(x=><option key={x} value={x}>{x}</option>)}</select></label>}
+      {tab==='pagamentos'&&<label className="admin-field">Forma<select value={method} onChange={e=>setMethod(e.target.value)}><option value="">Todas</option>{['pix','boleto','cartao','pix_automatico','manual'].map(x=><option key={x} value={x}>{label(x)}</option>)}</select></label>}
+      {tab==='notas-fiscais'&&<label className="admin-field">Nota<select value={noteState} onChange={e=>setNoteState(e.target.value)}><option value="">Todas</option>{['aguardando','aguardando_certificado','emitida','erro','cancelada'].map(x=><option key={x} value={x}>{label(x)}</option>)}</select></label>}
       {tab === 'vendas' && <label className="admin-field"><span>Status da cota</span><select value={status} onChange={(event) => setStatus(event.target.value)}><option value="">Todos</option>{['reservada', 'paga', 'registrada', 'apurada', 'premiada', 'cancelada', 'estornada'].map((item) => <option key={item} value={item}>{label(item)}</option>)}</select></label>}
       <label className="admin-field"><span>Mês</span><select value={month} onChange={(event) => chooseMonth(event.target.value)}><option value="">Período livre</option>{lastMonths().map(([value, title]) => <option key={value} value={value}>{title}</option>)}</select></label>
-      {POOL_FILTER_TABS.includes(tab) && <label className="admin-field"><span>Bolão</span><select value={bolaoId} onChange={(event) => setBolaoId(event.target.value)}><option value="">Todos os bolões</option>{pools.map((pool) => <option key={pool.id} value={pool.id}>{poolCode(pool.id)} · {modalityNames[pool.concurso?.modalidade] ?? pool.concurso?.modalidade} #{pool.concurso?.numeroConcurso}{pool.grupo?.nome ? ` · ${pool.grupo.nome}` : ''}</option>)}</select></label>}
+      {(POOL_FILTER_TABS.includes(tab)||tab==='boloes') && <label className="admin-field"><span>Bolão</span><select value={bolaoId} onChange={(event) => setBolaoId(event.target.value)}><option value="">Todos os bolões</option>{pools.map((pool) => <option key={pool.id} value={pool.id}>{poolCode(pool.id)} · {modalityNames[pool.concurso?.modalidade] ?? pool.concurso?.modalidade} #{pool.concurso?.numeroConcurso}{pool.grupo?.nome ? ` · ${pool.grupo.nome}` : ''}</option>)}</select></label>}
       {AFFILIATE_FILTER_TABS.includes(tab) && <label className="admin-field"><span>Afiliado</span><select value={afiliadoId} onChange={(event) => setAfiliadoId(event.target.value)}><option value="">Todos (e venda direta)</option>{affiliates.map((item) => <option key={item.id} value={item.id}>{item.usuario?.nome ?? item.codigoAfiliado}</option>)}</select></label>}
       {tab === 'boloes' && <label className="admin-field"><span>Situação do bolão</span><select value={poolStatus} onChange={(event) => setPoolStatus(event.target.value)}><option value="">Todos</option><option value="andamento">Em andamento (abertos)</option><option value="encerrados">Encerrados</option></select></label>}
       {tab !== 'resumo' && tab !== 'comissoes' && <label className="admin-field"><span>Ordem</span><select value={ordem} onChange={(event) => setOrdem(event.target.value)}>{ORDER_OPTIONS.filter(([value]) => value !== 'bolao' || POOL_FILTER_TABS.includes(tab) || tab === 'boloes').map(([value, title]) => <option key={value} value={value}>{title}</option>)}</select></label>}
-      <button className="admin-button" onClick={() => { setDe(''); setAte(''); setStatus(''); setMonth(''); setBolaoId(''); setAfiliadoId(''); setPoolStatus(''); setOrdem(DEFAULT_ORDER[tab] ?? 'nome'); }}>Limpar</button>
+      <button className="admin-button" onClick={() => { setTerm('');setLookup('');setNoteState('');setMethod('');setSituation('');docsPage.setQuery('');setDe(''); setAte(''); setStatus(''); setMonth(''); setBolaoId(''); setAfiliadoId(''); setPoolStatus(''); setOrdem(DEFAULT_ORDER[tab] ?? 'nome'); }}>Limpar</button>
     </div></div>
-    <div className="report-tabs" role="tablist" aria-label="Relatórios">{TABS.map(([key, title]) => <button key={key} role="tab" aria-selected={tab === key} className={`report-tab ${tab === key ? 'is-current' : ''}`} onClick={() => setTab(key)}>{title}</button>)}</div>
+    <div className="report-tabs" role="tablist" aria-label="Relatórios">{TABS.map(([key, title]) => <button key={key} role="tab" aria-selected={tab === key} className={`report-tab ${tab === key ? 'is-current' : ''}`} onClick={() => {if(key!==tab){setLoading(true);setTab(key);setTerm('');setLookup('');setNoteState('');setMethod('');setSituation('');docsPage.setQuery('');setOrdem(DEFAULT_ORDER[key]??'nome')}}}>{title}</button>)}</div>
+    <p className="admin-muted-note" role="status">{DOC_PATH[tab]||de||ate?periodLabel:'Todo o período'}{lookup&&' · Busca ativa — '+lookup}{(tab==='boloes'||POOL_FILTER_TABS.includes(tab))&&bolaoId&&' · '+poolCode(bolaoId)}{term.trim()!==lookup&&' · Pressione Buscar para aplicar a alteração'}{!loading&&!error&&rows.length>0&&' · '+rows.length+' registros na tela'}{rows.length>=500&&' · Lista limitada. Confira a prévia antes de exportar.'}</p>
     {error && <div className="admin-toast admin-toast-error" role="alert">{error}</div>}
     {loading && <div className="admin-spinner" aria-label="Carregando" />}
 
@@ -270,13 +296,13 @@ export function ReportsView() {
     </>}
 
     {!loading && tab === 'vendas' && <Panel title="Vendas de cotas" action={<ExportButtons path="/api/v1/admin/relatorios/vendas" id="vendas" />}>
-      {foldBar}<Table minWidth={1240}><thead><tr><th>Data</th><th>Participante</th><th>CPF</th><th>Bolão</th><th>Qtd.</th><th>Total</th><th>Cota</th><th>Pagamento</th><th>Forma</th><th>Pago em</th><th>Afiliado</th><th>Comissão</th></tr></thead><tbody>{poolRows(12, 'valorTotal', (row, index) => <tr key={index}><td className="td-date">{dateTime(row.criadoEm)}</td><td><strong>{row.participante}</strong><small>{row.email}</small></td><td className="td-nowrap">{row.cpf}</td><td>{label(row.modalidade)} #{row.concurso}<small>{row.grupo}</small></td><td>{row.quantidade}</td><td className="td-nowrap">{brl(row.valorTotal)}</td><td><span className={chip(row.statusCota)}>{label(row.statusCota)}</span></td><td><span className={chip(row.statusPagamento)}>{label(row.statusPagamento)}</span></td><td>{label(row.metodo)} <small>{row.origem}</small></td><td className="td-date">{dateTime(row.pagoEm)}</td><td>{row.afiliado ? <><strong>{row.afiliadoNome ?? row.afiliado}</strong><small>{row.afiliado}</small></> : 'Venda direta'}</td><td className="td-nowrap">{row.comissao === null || row.comissao === undefined ? '—' : brl(row.comissao)}</td></tr>)}</tbody></Table>
+      {foldBar}<Table minWidth={1240}><thead><tr><th>Data</th><th>Participante</th><th>CPF</th><th>Bolão</th><th>Qtd.</th><th>Total</th><th>Cota</th><th>Pagamento</th><th>Forma</th><th>Pago em</th><th>Afiliado</th><th>Comissão</th></tr></thead><tbody>{poolRows(12, 'valorTotal', (row, index) => <tr key={index}><td className="td-date">{dateTime(row.criadoEm)}</td><td><SaleReview row={row}/><strong>{row.participante}</strong><small>{row.email}</small></td><td className="td-nowrap">{row.cpf}</td><td>{label(row.modalidade)} #{row.concurso}<small>{row.grupo}</small></td><td>{row.quantidade}</td><td className="td-nowrap">{brl(row.valorTotal)}</td><td><span className={chip(row.statusCota)}>{label(row.statusCota)}</span></td><td><span className={chip(row.statusPagamento)}>{label(row.statusPagamento)}</span></td><td>{label(row.metodo)} <small>{row.origem}</small></td><td className="td-date">{dateTime(row.pagoEm)}</td><td>{row.afiliado ? <><strong>{row.afiliadoNome ?? row.afiliado}</strong><small>{row.afiliado}</small></> : 'Venda direta'}</td><td className="td-nowrap">{row.comissao === null || row.comissao === undefined ? '—' : brl(row.comissao)}</td></tr>)}</tbody></Table>
       {!rows.length && <Empty text="Nenhuma venda no período" />}
     </Panel>}
 
     {!loading && tab === 'nao-pagos' && <>
       <Panel title="Quem não pagou" action={<ExportButtons path="/api/v1/admin/relatorios/nao-pagos" id="nao-pagos" />}>
-        {foldBar}<Table minWidth={1080}><thead><tr><th>Reservada em</th><th>Participante</th><th>Contato</th><th>Bolão</th><th>Qtd.</th><th>Valor</th><th>Situação</th><th>Vencimento</th></tr></thead><tbody>{poolRows(8, 'valorTotal', (row, index) => <tr key={index}><td className="td-date">{dateTime(row.criadoEm)}</td><td><strong>{row.participante}</strong></td><td>{row.email}<small>{row.telefone ?? ''}</small></td><td>{poolName(row)}<small>{row.grupo}</small></td><td>{row.quantidade}</td><td className="td-nowrap">{brl(row.valorTotal)}</td><td><span className={chip(row.statusCota)}>{label(row.statusCota)}</span></td><td className="td-date">{dateTime(row.vencimento)}</td></tr>)}</tbody></Table>
+        {foldBar}<Table minWidth={1080}><thead><tr><th>Reservada em</th><th>Participante</th><th>Contato</th><th>Bolão</th><th>Qtd.</th><th>Valor</th><th>Situação</th><th>Vencimento</th></tr></thead><tbody>{poolRows(8, 'valorTotal', (row, index) => <tr key={index}><td className="td-date">{dateTime(row.criadoEm)}</td><td><SaleReview row={row}/><strong>{row.participante}</strong></td><td>{row.email}<small>{row.telefone ?? ''}</small></td><td>{poolName(row)}<small>{row.grupo}</small></td><td>{row.quantidade}</td><td className="td-nowrap">{brl(row.valorTotal)}</td><td><span className={chip(row.statusCota)}>{label(row.statusCota)}</span></td><td className="td-date">{dateTime(row.vencimento)}</td></tr>)}</tbody></Table>
         {!rows.length && <Empty text="Ninguém inadimplente no período" />}
       </Panel>
       {(data?.pagosSemCota ?? []).length > 0 && <Panel title="Pagos sem cota — estornar ao participante">
@@ -290,35 +316,35 @@ export function ReportsView() {
     </Panel>}
 
     {!loading && tab === 'pagamentos' && <Panel title="Pagamentos" action={<ExportButtons path="/api/v1/admin/relatorios/pagamentos" id="pagamentos" />}>
-      {foldBar}<Table minWidth={1320}><thead><tr><th>Criado</th><th>Participante</th><th>Bolão</th><th>Forma</th><th>Cobrança</th><th>Pagamento</th><th>Bruto</th><th>Custo</th><th>Taxa adm.</th><th>Comissão</th><th>Resultado</th><th>Nota fiscal</th></tr></thead><tbody>{poolRows(12, 'valorBruto', (row, index) => <tr key={index}><td className="td-date">{dateTime(row.criadoEm)}</td><td><strong>{row.participante}</strong><small>{row.email}</small></td><td>{poolName(row)}{row.afiliadoNome ? <small>por {row.afiliadoNome}</small> : <small>venda direta</small>}</td><td>{label(row.metodo)}<small>{row.provedor}</small></td><td><small>{row.cobranca ?? '—'}</small></td><td><span className={chip(row.status)}>{label(row.status)}</span></td><td className="td-nowrap">{brl(row.valorBruto)}</td><td className="td-nowrap">{row.custoBilhete === null ? '—' : brl(row.custoBilhete)}</td><td className="td-nowrap">{row.taxaAdmin === null ? '—' : brl(row.taxaAdmin)}</td><td className="td-nowrap">{row.comissao === null ? '—' : brl(row.comissao)}</td><td className="td-nowrap">{row.resultadoPlataforma === null ? '—' : brl(row.resultadoPlataforma)}</td><td>{row.notaFiscal ? <span className={chip(row.notaFiscal)}>{label(row.notaFiscal)}</span> : '—'}{row.numeroNota ? <small>nº {row.numeroNota}</small> : null}</td></tr>)}</tbody></Table>
+      {foldBar}<Table minWidth={1320}><thead><tr><th>Criado</th><th>Participante</th><th>Bolão</th><th>Forma</th><th>Cobrança</th><th>Pagamento</th><th>Bruto</th><th>Custo</th><th>Taxa adm.</th><th>Comissão</th><th>Resultado</th><th>Nota fiscal</th></tr></thead><tbody>{poolRows(12, 'valorBruto', (row, index) => <tr key={index}><td className="td-date">{dateTime(row.criadoEm)}</td><td><SaleReview row={row}/><strong>{row.participante}</strong><small>{row.email}</small></td><td>{poolName(row)}{row.afiliadoNome ? <small>por {row.afiliadoNome}</small> : <small>venda direta</small>}</td><td>{label(row.metodo)}<small>{row.provedor}</small></td><td><small>{row.cobranca ?? '—'}</small></td><td><span className={chip(row.status)}>{label(row.status)}</span></td><td className="td-nowrap">{brl(row.valorBruto)}</td><td className="td-nowrap">{row.custoBilhete === null ? '—' : brl(row.custoBilhete)}</td><td className="td-nowrap">{row.taxaAdmin === null ? '—' : brl(row.taxaAdmin)}</td><td className="td-nowrap">{row.comissao === null ? '—' : brl(row.comissao)}</td><td className="td-nowrap">{row.resultadoPlataforma === null ? '—' : brl(row.resultadoPlataforma)}</td><td>{row.notaFiscal ? <span className={chip(row.notaFiscal)}>{label(row.notaFiscal)}</span> : '—'}{row.numeroNota ? <small>nº {row.numeroNota}</small> : null}</td></tr>)}</tbody></Table>
       {!rows.length && <Empty text="Nenhum pagamento no período" />}
     </Panel>}
 
     {!loading && tab === 'notas-fiscais' && <Panel title="Notas fiscais de serviço" action={<ExportButtons path="/api/v1/admin/relatorios/notas-fiscais" id="notas-fiscais" />}>
-      <Table minWidth={1080}><thead><tr><th>Solicitada</th><th>Tomador</th><th>Situação</th><th>Origem</th><th>Nº</th><th>Valor da nota</th><th>ISS estimado</th><th>Taxa adm. do pagamento</th><th>PDF</th></tr></thead><tbody>{rows.map((row, index) => <tr key={index}><td className="td-date">{dateTime(row.criadoEm)}</td><td><strong>{row.participante}</strong><small>{row.email}</small></td><td><span className={chip(row.status)}>{label(row.status)}</span>{row.erro ? <small>{row.erro}</small> : null}</td><td>{label(row.origem)}</td><td>{row.numero ?? '—'}</td><td className="td-nowrap">{brl(row.valorNota)}</td><td className="td-nowrap">{row.issEstimado === null ? '—' : brl(row.issEstimado)}</td><td className="td-nowrap">{brl(row.taxaAdmin)}</td><td>{row.pdf ? <a className="text-link" href={row.pdf} target="_blank" rel="noreferrer">Abrir</a> : '—'}</td></tr>)}</tbody></Table>
+      <Table minWidth={1080}><thead><tr><th>Solicitada</th><th>Tomador</th><th>Situação</th><th>Origem</th><th>Nº</th><th>Valor da nota</th><th>ISS estimado</th><th>Taxa adm. do pagamento</th><th>PDF</th></tr></thead><tbody>{rows.map((row, index) => <tr key={index}><td className="td-date">{dateTime(row.criadoEm)}</td><td><SaleReview row={row} kind="invoice"/><strong>{row.participante}</strong><small>{row.email}</small></td><td><span className={chip(row.status)}>{label(row.status)}</span>{row.erro ? <small>{row.erro}</small> : null}</td><td>{label(row.origem)}</td><td>{row.numero ?? '—'}</td><td className="td-nowrap">{brl(row.valorNota)}</td><td className="td-nowrap">{row.issEstimado === null ? '—' : brl(row.issEstimado)}</td><td className="td-nowrap">{brl(row.taxaAdmin)}</td><td>{row.pdf ? <a className="text-link" href={row.pdf} target="_blank" rel="noreferrer">Abrir</a> : '—'}</td></tr>)}</tbody></Table>
       {!rows.length && <Empty text="Nenhuma nota fiscal no período" />}
     </Panel>}
 
-    {!loading && tab === 'recibos' && <Panel title={`Recibos dos pagamentos · ${list.length}`} action={<div className="admin-row-actions"><button className="admin-button admin-button-small admin-button-primary" disabled={Boolean(exporting) || !list.length} onClick={() => void exportZip('/api/v1/admin/downloads/recibos/zip', 'recibos')}>{exporting === 'recibos-zip' ? 'Gerando o arquivo…' : 'Baixar todos (ZIP)'}</button></div>}>
-      <p className="admin-muted-note">Período: {periodLabel}. O ZIP traz o PDF de cada recibo e uma planilha com a lista.</p>
-      <div className="doc-filters"><SearchBox value={docsPage.query} onChange={docsPage.setQuery} placeholder="Buscar por nome, e-mail ou número" /></div>
-      <Table minWidth={900}><thead><tr><th>Recibo</th><th>Participante</th><th>Bolão</th><th>Valor pago</th><th>Pago em</th><th>Arquivo</th></tr></thead><tbody>{docsPage.visible.map((row) => <tr key={row.cotaId}><td data-label="Recibo"><strong>{row.numero}</strong></td><td data-label="Participante"><strong>{row.participante}</strong><small>{row.email}</small></td><td data-label="Bolão">{row.modalidade ? `${label(row.modalidade)} #${row.concurso}` : '—'}</td><td data-label="Valor pago">{brl(row.valor)}</td><td data-label="Pago em">{dateTime(row.pagoEm)}</td><td className="td-actions"><DocActions path={`/api/v1/cotas/${row.cotaId}/recibo?formato=pdf`} name={`recibo-${row.numero}.pdf`} onError={setError} /></td></tr>)}</tbody></Table>
+    {!loading && tab === 'recibos' && <Panel title={`Recibos dos pagamentos · ${list.length}`} action={<div className="admin-row-actions"><button className="admin-button admin-button-small admin-button-primary" disabled={Boolean(exporting) || !docsPage.total} onClick={() => void exportZip('/api/v1/admin/downloads/recibos/zip', 'recibos')}>{exporting === 'recibos-zip' ? 'Gerando o arquivo…' : docsPage.query.trim()?'Baixar filtrados (ZIP)':'Baixar todos (ZIP)'}</button></div>}>
+      <p className="admin-muted-note">Período: {periodLabel}. O ZIP respeita a busca em todas as páginas, com até 300 arquivos. O ZIP traz o PDF de cada recibo e uma planilha com a lista.</p>
+      <div className="doc-filters"><SearchBox value={docsPage.query} onChange={v=>docsPage.setQuery(v.slice(0,140))} placeholder="Nome, e-mail, código BL ou número" /></div>
+      <Table minWidth={900}><thead><tr><th>Recibo</th><th>Participante</th><th>Bolão</th><th>Valor pago</th><th>Pago em</th><th>Arquivo</th></tr></thead><tbody>{docsPage.visible.map((row) => <tr key={row.cotaId}><td data-label="Recibo"><SaleReview row={row} kind="receipt"/><strong>{row.numero}</strong></td><td data-label="Participante"><strong>{row.participante}</strong><small>{row.email}</small></td><td data-label="Bolão"><strong>{poolCode(row.bolaoId)}</strong>{row.modalidade ? `${label(row.modalidade)} #${row.concurso}` : '—'}</td><td data-label="Valor pago">{brl(row.valor)}</td><td data-label="Pago em">{dateTime(row.pagoEm)}</td><td className="td-actions"><DocActions path={`/api/v1/cotas/${row.cotaId}/recibo?formato=pdf`} name={`recibo-${row.numero}.pdf`} onError={setError} /></td></tr>)}</tbody></Table>
       {!list.length && <Empty text="Nenhum recibo no período" />}
       {list.length > 0 && !docsPage.total && <Empty text="Nada encontrado com essa busca" />}
       <Pager page={docsPage.page} pages={docsPage.pages} total={docsPage.total} all={docsPage.all} onPage={docsPage.setPage} />
     </Panel>}
 
-    {!loading && tab === 'arquivos-notas' && <Panel title={`Notas fiscais · ${list.filter((row) => row.status === 'emitida').length} emitidas`} action={<div className="admin-row-actions"><button className="admin-button admin-button-small admin-button-primary" disabled={Boolean(exporting) || !list.some((row) => row.status === 'emitida')} onClick={() => void exportZip('/api/v1/admin/downloads/notas/zip', 'notas')}>{exporting === 'notas-zip' ? 'Gerando o arquivo…' : 'Baixar todas (ZIP)'}</button></div>}>
-      <p className="admin-muted-note">Período: {periodLabel}. O ZIP traz o PDF e o XML de cada nota emitida e uma planilha com a lista.</p>
-      <div className="doc-filters"><SearchBox value={docsPage.query} onChange={docsPage.setQuery} placeholder="Buscar por nome, e-mail ou número" /></div>
-      <Table minWidth={900}><thead><tr><th>Nº</th><th>Tomador</th><th>Situação</th><th>Valor</th><th>Data</th><th>Arquivos</th></tr></thead><tbody>{docsPage.visible.map((row) => <tr key={row.id}><td data-label="Nº"><strong>{row.numero ?? '—'}</strong></td><td data-label="Tomador"><strong>{row.tomador}</strong><small>{row.email}</small></td><td data-label="Situação"><span className={chip(row.status)}>{label(row.status)}</span></td><td data-label="Valor">{brl(row.valor)}</td><td data-label="Data">{dateTime(row.emitidaEm ?? row.criadoEm)}</td><td className="td-actions">{row.pdfUrl ? <DocActions path={`/api/v1/admin/downloads/notas/${row.id}/arquivo?tipo=pdf`} name={`nota-fiscal-${row.numero ?? row.id.slice(0, 8)}.pdf`} extra={row.xmlUrl ? { label: 'XML', path: `/api/v1/admin/downloads/notas/${row.id}/arquivo?tipo=xml`, name: `nota-fiscal-${row.numero ?? row.id.slice(0, 8)}.xml` } : undefined} onError={setError} /> : <span className="admin-muted-note">sem arquivo</span>}</td></tr>)}</tbody></Table>
+    {!loading && tab === 'arquivos-notas' && <Panel title={`Notas fiscais · ${list.filter((row) => row.status === 'emitida').length} emitidas`} action={<div className="admin-row-actions"><button className="admin-button admin-button-small admin-button-primary" disabled={Boolean(exporting) || !sortedList.some(row=>row.status==='emitida'&&matchesDocument(row,docsPage.query))} onClick={() => void exportZip('/api/v1/admin/downloads/notas/zip', 'notas')}>{exporting === 'notas-zip' ? 'Gerando o arquivo…' : docsPage.query.trim()?'Baixar filtradas (ZIP)':'Baixar todas (ZIP)'}</button></div>}>
+      <p className="admin-muted-note">Período: {periodLabel}. O ZIP respeita a busca em todas as páginas, com até 300 arquivos. O ZIP traz o PDF e o XML de cada nota emitida e uma planilha com a lista.</p>
+      <div className="doc-filters"><SearchBox value={docsPage.query} onChange={v=>docsPage.setQuery(v.slice(0,140))} placeholder="Nome, e-mail, código BL ou número" /></div>
+      <Table minWidth={900}><thead><tr><th>Nº</th><th>Tomador</th><th>Situação</th><th>Valor</th><th>Data</th><th>Arquivos</th></tr></thead><tbody>{docsPage.visible.map((row) => <tr key={row.id}><td data-label="Nº"><strong>{row.numero ?? '—'}</strong></td><td data-label="Tomador"><strong>{row.tomador}</strong><small>{row.codigoBolao}</small><small>{row.email}</small></td><td data-label="Situação"><span className={chip(row.status)}>{label(row.status)}</span></td><td data-label="Valor">{brl(row.valor)}</td><td data-label="Data">{dateTime(row.emitidaEm ?? row.criadoEm)}</td><td className="td-actions">{row.pdfUrl ? <DocActions path={`/api/v1/admin/downloads/notas/${row.id}/arquivo?tipo=pdf`} name={`nota-fiscal-${row.numero ?? row.id.slice(0, 8)}.pdf`} extra={row.xmlUrl ? { label: 'XML', path: `/api/v1/admin/downloads/notas/${row.id}/arquivo?tipo=xml`, name: `nota-fiscal-${row.numero ?? row.id.slice(0, 8)}.xml` } : undefined} onError={setError} /> : <span className="admin-muted-note">sem arquivo</span>}</td></tr>)}</tbody></Table>
       {!list.length && <Empty text="Nenhuma nota no período" />}
       {list.length > 0 && !docsPage.total && <Empty text="Nada encontrado com essa busca" />}
       <Pager page={docsPage.page} pages={docsPage.pages} total={docsPage.total} all={docsPage.all} onPage={docsPage.setPage} />
     </Panel>}
 
     {!loading && tab === 'boloes' && <Panel title="Resultado por bolão" action={<ExportButtons path="/api/v1/admin/relatorios/boloes" id="controle-cotas" />}>
-      <Table minWidth={1100}><thead><tr><th>Bolão</th><th>Sorteio</th><th>Status</th><th>Cotas pagas</th><th>Aguardando</th><th>Canceladas</th><th>Receita</th><th>Ficha</th></tr></thead><tbody>{list.filter((pool) => !poolStatus || (poolStatus === 'andamento' ? ['rascunho', 'aberto'].includes(pool.status) : !['rascunho', 'aberto'].includes(pool.status))).map((pool) => <tr key={pool.id}><td><a className="bl-pool-code" href={`/admin?view=controle&bolao=${pool.id}`}>{poolCode(pool.id)}</a><strong>{poolName(pool)}</strong><small>{pool.grupo} · {brl(pool.valorCota)}/cota</small></td><td className="td-date">{dateTime(pool.sorteio)}</td><td><span className="status-chip">{label(pool.status)}</span></td><td>{pool.cotasPagas}{pool.totalCotas ? ` / ${pool.totalCotas}` : ' (ilimitadas)'}</td><td>{pool.cotasAguardando}</td><td>{pool.cotasCanceladas}</td><td className="td-nowrap">{brl(pool.receita)}</td><td><ExportButtons path={`/api/v1/admin/relatorios/boloes/${pool.id}`} id={pool.id} /></td></tr>)}</tbody></Table>
+      <p className="admin-muted-note">O período considera a criação do bolão. A ficha individual inclui toda a participação do bolão escolhido.</p><Table minWidth={1100}><thead><tr><th>Bolão</th><th>Sorteio</th><th>Status</th><th>Cotas pagas</th><th>Aguardando</th><th>Canceladas</th><th>Receita</th><th>Ficha</th></tr></thead><tbody>{list.filter((pool) => !poolStatus || (poolStatus === 'andamento' ? ['rascunho', 'aberto'].includes(pool.status) : !['rascunho', 'aberto'].includes(pool.status))).map((pool) => <tr key={pool.id}><td><a className="bl-pool-code" href={`/admin?view=controle&bolao=${pool.id}`}>{poolCode(pool.id)}</a><strong>{poolName(pool)}</strong><small>{pool.grupo} · {brl(pool.valorCota)}/cota</small></td><td className="td-date">{dateTime(pool.sorteio)}</td><td><span className="status-chip">{label(pool.status)}</span></td><td>{pool.cotasPagas}{pool.totalCotas ? ` / ${pool.totalCotas}` : ' (ilimitadas)'}</td><td>{pool.cotasAguardando}</td><td>{pool.cotasCanceladas}</td><td className="td-nowrap">{brl(pool.receita)}</td><td><ExportButtons path={`/api/v1/admin/relatorios/boloes/${pool.id}`} id={pool.id} /></td></tr>)}</tbody></Table>
       {!list.length && <Empty text="Nenhum bolão no período" />}
     </Panel>}
   </>;

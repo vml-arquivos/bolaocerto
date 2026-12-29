@@ -1,4 +1,5 @@
 'use client';
+import { SaleReview } from './sale-review';
 
 import { PoolOverview } from './pool-overview';
 import { matchesSheet } from '../lib/pool-sheet';
@@ -255,7 +256,7 @@ export function ClientFicha({ id, onClose, onChanged, notify, onEdit }: { id: st
           <FichaSection title="Participações">
             {(data.historico ?? []).length ? <ul className="ficha-list">{(data.historico ?? []).map((row: Rec) => <li key={row.id}>
               <div><strong>{modalityNames[row.modalidade] ?? row.modalidade} #{row.concurso}</strong><small>{dateTime(row.criadoEm)} · {row.quantidade} {row.quantidade === 1 ? 'cota' : 'cotas'}</small></div>
-              <div className="ficha-right"><strong>{brl(row.valor)}</strong><span className={chip(row.status)}>{label(row.status)}</span></div>
+              <div className="ficha-right"><SaleReview kind="share" row={{...row,comprador:{nome:profile.nome,email:profile.email}}}/><strong>{brl(row.valor)}</strong><span className={chip(row.status)}>{label(row.status)}</span></div>
             </li>)}</ul> : <FichaEmpty text="Nenhuma participação ainda." />}
           </FichaSection>
           <FichaSection title="Modalidades preferidas">
@@ -375,7 +376,7 @@ export function PoolDetail({ id, onClose, onChanged, notify, onRegister }: { onR
     </label>
     <small aria-live="polite">{rows.length} de {data.linhas?.length ?? 0} registros · A exportação inclui todo o bolão.</small>
     <div className="admin-chip-row" role="tablist" aria-label="Filtro de participantes">{FILTERS.map(([key, title]) => <button key={key} role="tab" aria-selected={filter === key} className={`admin-chip-button ${filter === key ? 'is-current' : ''}`} onClick={() => setFilter(key)}>{title}</button>)}</div>
-    <Table minWidth={1100}><thead><tr><th>Comprador / titular</th><th>CPF do titular</th><th>Contato do comprador</th><th>Cotas</th><th>Valor</th><th>Cota</th><th>Pagamento</th><th>Forma</th><th>Pago em</th><th>Afiliado</th><th>Comissão</th><th>Nota fiscal</th></tr></thead><tbody>{rows.map((row, index) => <tr key={index}><td><strong>{row.comprador || row.participante}</strong>{row.comprador && row.participante !== row.comprador && <small>Titular · {row.participante}</small>}</td><td>{row.cpf}</td><td>{row.telefone ?? '—'}<small>{row.email}</small></td><td>{row.quantidade}</td><td className="td-nowrap">{brl(row.valorTotal)}</td><td><span className={chip(row.statusCota)}>{label(row.statusCota)}</span></td><td><span className={chip(row.statusPagamento)}>{label(row.statusPagamento)}</span></td><td>{label(row.metodo)}</td><td className="td-date">{dateTime(row.pagoEm)}</td><td>{row.afiliadoNome || row.afiliado || '—'}</td><td>{row.comissao == null ? '—' : brl(row.comissao)}<small>{label(row.statusComissao)}</small></td><td>{label(row.notaStatus)}{row.notaNumero && <small>Nº {row.notaNumero}</small>}</td></tr>)}</tbody></Table>
+    <Table minWidth={1100}><thead><tr><th>Comprador / titular</th><th>CPF do titular</th><th>Contato do comprador</th><th>Cotas</th><th>Valor</th><th>Cota</th><th>Pagamento</th><th>Forma</th><th>Pago em</th><th>Afiliado</th><th>Comissão</th><th>Nota fiscal</th></tr></thead><tbody>{rows.map((row, index) => <tr key={index}><td><SaleReview row={row}/><strong>{row.comprador || row.participante}</strong>{row.comprador && row.participante !== row.comprador && <small>Titular · {row.participante}</small>}</td><td>{row.cpf}</td><td>{row.telefone ?? '—'}<small>{row.email}</small></td><td>{row.quantidade}</td><td className="td-nowrap">{brl(row.valorTotal)}</td><td><span className={chip(row.statusCota)}>{label(row.statusCota)}</span></td><td><span className={chip(row.statusPagamento)}>{label(row.statusPagamento)}</span></td><td>{label(row.metodo)}</td><td className="td-date">{dateTime(row.pagoEm)}</td><td>{row.afiliadoNome || row.afiliado || '—'}</td><td>{row.comissao == null ? '—' : brl(row.comissao)}<small>{label(row.statusComissao)}</small></td><td>{label(row.notaStatus)}{row.notaNumero && <small>Nº {row.notaNumero}</small>}</td></tr>)}</tbody></Table>
     {!rows.length && <Empty text="Nenhum participante neste filtro" />}
     <h3 className="admin-subtitle" id="bl-files" tabIndex={-1}>Comprovantes e jogos registrados</h3>
     <AttachmentsPanel poolId={id} notify={notify} onChange={refreshProof} />

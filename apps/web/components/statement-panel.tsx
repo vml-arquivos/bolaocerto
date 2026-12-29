@@ -1,4 +1,5 @@
 'use client';
+import {ReportReview} from './report-review';
 
 import { useCallback, useEffect, useState } from 'react';
 import { PERIOD_OPTIONS, periodRange } from '../lib/periods';
@@ -42,6 +43,7 @@ export function StatementPanel({ endpoint, fetcher, title = 'Extrato', variant =
   const [error, setError] = useState('');
   const [loading, setLoading] = useState(false);
   const [busy, setBusy] = useState('');
+  const [review,setReview]=useState(false);
   const [preview, setPreview] = useState(false);
 
   const params = useCallback((formato?: string) => {
@@ -89,6 +91,7 @@ export function StatementPanel({ endpoint, fetcher, title = 'Extrato', variant =
   const field = variant === 'admin' ? undefined : 'statement-field';
   const summary = data ? Object.entries(data.resumo).filter(([key]) => SUMMARY[key]) : [];
   return <section className={variant === 'admin' ? 'statement-panel' : 'affiliate-table-card statement-panel'}>
+    {review&&<ReportReview downloadError={error} url={params()} busy={!!busy} download={download} fetcher={fetcher} close={()=>setReview(false)}/>}
     {preview && <PdfPreview title={title} filename="extrato.pdf" load={async () => (await fileBlob('pdf')).blob} onClose={() => setPreview(false)} />}
     <div className="statement-head">
       <strong>{title}</strong>
@@ -99,6 +102,7 @@ export function StatementPanel({ endpoint, fetcher, title = 'Extrato', variant =
       </div>
       <div className="statement-actions">
         <button type="button" className={`${button}${variant === 'admin' ? ' admin-button-primary' : ''}`} disabled={!data || loading} onClick={() => setPreview(true)}>Ver e imprimir</button>
+        <button type="button" className={button} disabled={loading||!!busy} onClick={()=>setReview(true)}>Conferir dados</button>
         <button type="button" className={button} disabled={Boolean(busy)} onClick={() => void download('pdf')}>{busy === 'pdf' ? 'Gerando…' : 'PDF'}</button>
         <button type="button" className={button} disabled={Boolean(busy)} onClick={() => void download('xlsx')}>{busy === 'xlsx' ? 'Gerando…' : 'Planilha (Excel)'}</button>
         <button type="button" className={button} disabled={Boolean(busy)} onClick={() => void download('csv')}>{busy === 'csv' ? 'Gerando…' : 'CSV'}</button>

@@ -404,7 +404,8 @@ export class AdminService {
     const where: Prisma.CotaWhereInput = {
       ...(query.status ? { status: query.status as StatusCota } : {}),
       // Busca por quem comprou (nome, e-mail ou CPF) ou pelo afiliado que vendeu.
-      ...(term ? { OR: [
+      ...(poolCodeRange(term) ? {bolaoId:poolCodeRange(term)!} : term ? { OR: [
+        ...(/^[a-f0-9]{8}-(?:[a-f0-9]{4}-){3}[a-f0-9]{12}$/i.test(term)?[{id:term},{pagamento:{id:term}}]:[]),
         { titularNome: { contains: term, mode: 'insensitive' } },
         ...(digits.length >= 3 ? [{ titularCpf: { contains: digits } }] : []),
         { comprador: { nome: { contains: term, mode: 'insensitive' } } },
@@ -431,7 +432,7 @@ export class AdminService {
     // Busca por quem comprou (nome, e-mail ou CPF), pelo afiliado que vendeu ou pelo código da transação.
     const term = query.busca?.trim();
     const digits = term?.replace(/\D/g, '') ?? '';
-    const search: Prisma.PagamentoWhereInput = term ? { OR: [
+    const search: Prisma.PagamentoWhereInput = poolCodeRange(term)?{cota:{bolaoId:poolCodeRange(term)!}}:term ? { OR: [
       { cota: { comprador: { nome: { contains: term, mode: 'insensitive' } } } },
       { cota: { comprador: { email: { contains: term, mode: 'insensitive' } } } },
       { cota: { titularNome: { contains: term, mode: 'insensitive' } } },

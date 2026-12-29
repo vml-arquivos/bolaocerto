@@ -8,6 +8,7 @@ import { ReportQueryDto } from './reports.dto';
 import { ReportFile, ReportsService } from './reports.service';
 
 function respond(result: ReportFile | object, response: Response): StreamableFile | object {
+  response.setHeader('Cache-Control', 'private, no-store');
   if (!('buffer' in result)) return result;
   const file = result as ReportFile;
   response.setHeader('Content-Type', file.contentType);

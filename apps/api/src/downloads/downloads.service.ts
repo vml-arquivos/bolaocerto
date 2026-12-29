@@ -5,6 +5,7 @@ import { AuthUser } from '../auth/auth.utils';
 import { endOfBrazilDay } from '../common/brazil-time';
 import { PrismaService } from '../common/prisma.service';
 import { SharesService } from '../shares/shares.service';
+import { poolCode } from '../pools/pool-code';
 import { MODALITY_NAMES } from '../reports/pdf.util';
 import { buildZip, ZipEntry } from './zip.util';
 
@@ -12,7 +13,13 @@ const DATE = /^\d{4}-\d{2}-\d{2}$/;
 /** Máximo de arquivos por download (o restante entra no próximo período). */
 export const MAX_FILES = 300;
 
-export interface Period { de?: string; ate?: string }
+export interface Period { de?: string; ate?: string; busca?: string }
+function matchesDocument(row:Record<string,unknown>,query?:string){
+  if(!query?.trim())return true;
+  const norm=(s:string)=>s.normalize('NFD').replace(/[\u0300-\u036f]/g,'').toLowerCase();
+  const text=norm([row.numero,row.participante,row.tomador,row.email,row.codigoBolao,row.modalidade,row.concurso,row.valor,row.metodo,row.status,row.cotaId].join(' '));
+  return norm(query).split(/\s+/).every(word=>text.includes(word));
+}
 export interface DownloadFile { filename: string; contentType: string; buffer: Buffer }
 
 const brDate = (value: Date | null | undefined) => (value ? new Intl.DateTimeFormat('pt-BR', { timeZone: 'America/Sao_Paulo', day: '2-digit', month: '2-digit', year: 'numeric' }).format(value) : '');
@@ -46,10 +53,10 @@ export class DownloadsService {
       where: { status: StatusPagamento.confirmado, confirmadoEm: { gte, lte } },
       orderBy: { confirmadoEm: 'desc' },
       take: 1000,
-      select: { valorBruto: true, metodo: true, confirmadoEm: true, cotaId: true, cota: { select: { comprador: { select: { nome: true, email: true } }, bolao: { select: { concurso: { select: { modalidade: true, numeroConcurso: true } } } } } } },
+      select: { valorBruto: true, metodo: true, confirmadoEm: true, cotaId: true, cota: { select: { bolaoId:true, comprador: { select: { nome: true, email: true } }, bolao: { select: { concurso: { select: { modalidade: true, numeroConcurso: true } } } } } } },
     });
     return payments.map((payment) => ({
-      cotaId: payment.cotaId,
+      bolaoId:payment.cota.bolaoId,codigoBolao:poolCode(payment.cota.bolaoId),cotaId: payment.cotaId,
       numero: `BL-${payment.cotaId.slice(0, 8).toUpperCase()}`,
       participante: payment.cota.comprador.nome,
       email: payment.cota.comprador.email,
@@ -58,7 +65,7 @@ export class DownloadsService {
       valor: Number(payment.valorBruto),
       metodo: payment.metodo,
       pagoEm: payment.confirmadoEm,
-    }));
+    })).filter(row=>matchesDocument(row,period.busca));
   }
 
   /** Todos os recibos do período em PDF, num .zip, com uma planilha de índice. */
@@ -90,13 +97,13 @@ export class DownloadsService {
       where: { OR: [{ emitidaEm: { gte, lte } }, { emitidaEm: null, criadoEm: { gte, lte } }] },
       orderBy: { criadoEm: 'desc' },
       take: 1000,
-      select: { id: true, numero: true, status: true, origem: true, valor: true, pdfUrl: true, xmlUrl: true, emitidaEm: true, criadoEm: true, pagamento: { select: { cota: { select: { comprador: { select: { nome: true, email: true } } } } } } },
+      select: { id: true, numero: true, status: true, origem: true, valor: true, pdfUrl: true, xmlUrl: true, emitidaEm: true, criadoEm: true, pagamento: { select: { cota: { select: { bolaoId:true, comprador: { select: { nome: true, email: true } } } } } } },
     });
     return notes.map((note) => ({
       id: note.id, numero: note.numero, status: note.status, origem: note.origem, valor: Number(note.valor ?? 0),
-      tomador: note.pagamento.cota.comprador.nome, email: note.pagamento.cota.comprador.email,
+      codigoBolao:poolCode(note.pagamento.cota.bolaoId),tomador: note.pagamento.cota.comprador.nome, email: note.pagamento.cota.comprador.email,
       pdfUrl: note.pdfUrl, xmlUrl: note.xmlUrl, emitidaEm: note.emitidaEm, criadoEm: note.criadoEm,
-    }));
+    })).filter(row=>matchesDocument(row,period.busca));
   }
 
   /** Busca um arquivo da nota (PDF/XML). Na Focus, manda o token; links de fora vão sem credencial. */

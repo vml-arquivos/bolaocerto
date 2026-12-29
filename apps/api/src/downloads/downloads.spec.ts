@@ -46,6 +46,16 @@ describe('DownloadsService', () => {
     const config = { get: jest.fn().mockReturnValue('tok') };
     return { service: new DownloadsService(prisma as never, shares as never, config as never), prisma, shares };
   }
+  it('o ZIP usa os mesmos recibos encontrados pela busca na lista',async()=>{
+    const {service,shares}=setup();
+    const filter={busca:'BL-a0000000'};
+    const rows=await service.listReceipts(filter);
+    expect(rows).toHaveLength(1);
+    await service.receiptsZip(filter,{id:'admin',papel:'admin'} as never);
+    expect(shares.getReceiptPdf).toHaveBeenCalledTimes(1);
+    expect(shares.getReceiptPdf.mock.calls[0][0]).toEqual(rows[0]?.cotaId);
+  });
+
 
   it('filtra pelo período em horário de Brasília e recusa data invertida', async () => {
     const { service, prisma } = setup();
