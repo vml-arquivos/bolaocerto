@@ -24,7 +24,7 @@ it('confere status e centavos', () => {
 it('separa jogos, comprovantes, pagamentos e reservas por bolão', async () => {
   const db = {
     jogoBolao: { groupBy: async () => [{ bolaoId: a, _count: { _all: 5 } }] },
-    anexo: { groupBy: async () => [{ bolaoId: b, _count: { _all: 1 } }] },
+    anexo: { groupBy: async () => [{ bolaoId: b, visivelParticipantes: true, _count: { _all: 1 } }, { bolaoId: b, visivelParticipantes: false, _count: { _all: 2 } }] },
     cota: {
       findMany: async () => [
         { bolaoId: a, status: 'paga', valorPago: 36, pagamento: confirmed },
@@ -36,7 +36,7 @@ it('separa jogos, comprovantes, pagamentos e reservas por bolão', async () => {
   const m = await monitorPools(db as never, [a, b], new Date(1));
   expect(m.get(a)).toEqual({
     jogosCadastrados: 5,
-    provas: 0,
+    provas: 0, comprovantesVisiveis: 0,
     notasErro: 0,
     semNota: 1,
     vencidas: 0,
@@ -45,7 +45,7 @@ it('separa jogos, comprovantes, pagamentos e reservas por bolão', async () => {
   });
   expect(m.get(b)).toEqual({
     jogosCadastrados: 0,
-    provas: 1,
+    provas: 3, comprovantesVisiveis: 1,
     notasErro: 1,
     semNota: 0,
     vencidas: 1,

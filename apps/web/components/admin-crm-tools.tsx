@@ -5,7 +5,7 @@ import {actions,classify,encodeSelection,lookupFields,matchesParticipant,moneySu
 import { SaleReview } from './sale-review';
 
 import { PoolOverview } from './pool-overview';
-import { matchesSheet } from '../lib/pool-sheet';
+import { drawLabel, matchesSheet } from '../lib/pool-sheet';
 import { poolCode } from '../lib/pool-code';
 import { FormEvent, useCallback, useEffect, useRef, useState } from 'react';
 import { ShareMenu } from './share-menu';
@@ -349,7 +349,7 @@ export function PoolControlView({ notify }: { notify: Notify }) {
     </div>
     <Panel title="Bolões e ocupação das cotas" action={selection&&!loading&&!error?<ExportBar path="/api/v1/admin/relatorios/boloes" params={{selecao:selection}} id="controle-cotas" onError={text=>notify('error',text)}/>:undefined}>
     {loading&&<div className="admin-spinner" aria-label="Carregando"/>}
-      <Table minWidth={1200}><thead><tr><th>Bolão</th><th>Sorteio</th><th>Situação</th><th>Ocupação</th><th>Pagas</th><th>Aguardando</th><th>Livres</th><th>Participantes</th><th>A receber</th><th>Receita</th><th></th></tr></thead><tbody>{chosen.map(({pool,reasons}) => <tr key={pool.id}><td><button className="admin-button admin-button-small" onClick={()=>open(pool.id)}>{poolCode(pool.id)}</button>{pool.teste&&<small>Teste</small>}{pool.arquivado&&<small>Arquivado</small>}<strong>{modalityNames[pool.modalidade] ?? pool.modalidade} #{pool.concurso}</strong><small>{pool.grupo} · {brl(pool.valorCota)}/cota</small></td><td className="td-date">{dateTime(pool.sorteio)}<small>Limite {dateTime(pool.corte)}</small></td><td><span className={chip(pool.status)}>{label(pool.status)}</span> <ReleaseBadge release={pool.gatilhoLiberacao === null ? null : { condicional: true, liberado: pool.liberado, gatilho: pool.gatilhoLiberacao }} />{reasons.map(r=><button key={r.key} className={css.issue} data-level={r.priority} onClick={()=>open(pool.id,r.key)}>{r.label} ›</button>)}</td><td style={{ minWidth: 130 }}>{pool.percentualVendido === null ? 'Ilimitadas' : <><Progress value={pool.percentualVendido} tone={pool.percentualVendido >= 100 ? 'green' : 'blue'} /><small>{pool.percentualVendido}% de {pool.totalCotas}</small></>}</td><td><strong>{pool.cotasPagas}</strong></td><td>{pool.cotasAguardando}</td><td>{pool.cotasLivres === null ? '∞' : pool.cotasLivres}</td><td>{pool.participantes}</td><td className="td-nowrap">{brl(pool.aReceber)}</td><td><strong>{brl(pool.receita)}</strong>{pool.divergencias>0&&<small className={css.problem}>Confirmado {brl(pool.confirmadoCentavos/100)}</small>}</td><td><button className="admin-button admin-button-small" onClick={() => open(pool.id)}>Abrir</button></td></tr>)}</tbody></Table>
+      <Table minWidth={1200}><thead><tr><th>Bolão</th><th>Sorteio</th><th>Situação</th><th>Ocupação</th><th>Pagas</th><th>Aguardando</th><th>Livres</th><th>Participantes</th><th>A receber</th><th>Receita</th><th></th></tr></thead><tbody>{chosen.map(({pool,reasons}) => <tr key={pool.id}><td><button className="admin-button admin-button-small" onClick={()=>open(pool.id)}>{poolCode(pool.id)}</button>{pool.teste&&<small>Teste</small>}{pool.arquivado&&<small>Arquivado</small>}<strong>{modalityNames[pool.modalidade] ?? pool.modalidade} #{pool.concurso}</strong><small>{pool.grupo} · {brl(pool.valorCota)}/cota</small></td><td className="td-date">{drawLabel(pool,dateTime)}<small>Limite {dateTime(pool.corte)}</small></td><td><span className={chip(pool.status)}>{label(pool.status)}</span> <ReleaseBadge release={pool.gatilhoLiberacao === null ? null : { condicional: true, liberado: pool.liberado, gatilho: pool.gatilhoLiberacao }} />{reasons.map(r=><button key={r.key} className={css.issue} data-level={r.priority} onClick={()=>open(pool.id,r.key)}>{r.label} ›</button>)}</td><td style={{ minWidth: 130 }}>{pool.percentualVendido === null ? 'Ilimitadas' : <><Progress value={pool.percentualVendido} tone={pool.percentualVendido >= 100 ? 'green' : 'blue'} /><small>{pool.percentualVendido}% de {pool.totalCotas}</small></>}</td><td><strong>{pool.cotasPagas}</strong></td><td>{pool.cotasAguardando}</td><td>{pool.cotasLivres === null ? '∞' : pool.cotasLivres}</td><td>{pool.participantes}</td><td className="td-nowrap">{brl(pool.aReceber)}</td><td><strong>{brl(pool.receita)}</strong>{pool.divergencias>0&&<small className={css.problem}>Confirmado {brl(pool.confirmadoCentavos/100)}</small>}</td><td><button className="admin-button admin-button-small" onClick={() => open(pool.id)}>Abrir</button></td></tr>)}</tbody></Table>
       {!loading && !error && !visible.length && <Empty text={pools.length ? "Nenhum bolão encontrado com esta busca" : "Nenhum bolão cadastrado"} />}
     </Panel>
   </>;
@@ -363,7 +363,7 @@ export function PoolDetail({ id, onClose, onChanged, notify, onRegister,initialF
   const ready=!!data;
   useEffect(()=>{
     if(!ready||initialFocus==='todos')return;
-    const anchor=initialFocus==='prova'?'bl-files':initialFocus==='jogos'?'bl-games':['fiscal','divergencias','vencidas'].includes(initialFocus)?'bl-participants':'bl-issues';
+    const anchor=['prova','visibilidade'].includes(initialFocus)?'bl-files':initialFocus==='jogos'?'bl-games':['fiscal','divergencias','vencidas'].includes(initialFocus)?'bl-participants':'bl-issues';
     const node=document.getElementById(anchor);
     if(anchor==='bl-games'&&node?.parentElement instanceof HTMLDetailsElement)node.parentElement.open=true;
     node?.focus();
@@ -394,7 +394,7 @@ export function PoolDetail({ id, onClose, onChanged, notify, onRegister,initialF
   const rows: Rec[] = (data.linhas ?? []).filter((row: Rec) => {
     return matchesSheet(person,lookupFields(row))&&matchesParticipant(row,filter);
   });
-  return <AdminDrawer size="page" title={`${poolCode(id)} · ${modalityNames[summary.modalidade] ?? summary.modalidade} · concurso ${summary.concurso}`} subtitle={`${summary.grupo} · sorteio ${dateTime(summary.sorteio)} · cota ${brl(summary.valorCota)} · taxa de administração ${summary.taxaAdministracaoPct}%`} onClose={onClose} actions={<ExportBar path={`/api/v1/admin/relatorios/boloes/${id}`} id={`bolao-${poolCode(id)}`} small={false} onError={(text) => notify('error', text)} />}>
+  return <AdminDrawer size="page" title={`${poolCode(id)} · ${modalityNames[summary.modalidade] ?? summary.modalidade} · concurso ${summary.concurso}`} subtitle={`${summary.grupo} · sorteio ${drawLabel(summary,dateTime)} · cota ${brl(summary.valorCota)} · taxa de administração ${summary.taxaAdministracaoPct}%`} onClose={onClose} actions={<ExportBar path={`/api/v1/admin/relatorios/boloes/${id}`} id={`bolao-${poolCode(id)}`} small={false} onError={(text) => notify('error', text)} />}>
     <div className="admin-row-actions">
       <button type="button" className="admin-button admin-button-small" onClick={() => void load()}>Atualizar ficha</button>
       {onRegister && <button type="button" className="admin-button admin-button-small" onClick={onRegister}>Abrir registro</button>}

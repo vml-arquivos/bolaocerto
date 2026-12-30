@@ -10,13 +10,14 @@ export function sheetIssues(s: Fields, rows: Fields[], gameCount: number, now: n
   const active = !['cancelado', 'apurado'].includes(String(s.status));
   const cutoff = Date.parse(String(s.corte));
   const draw = Date.parse(String(s.sorteio));
-  if (active && cutoff >= draw) issues.push('Confira os horários. O limite do concurso coincide com o sorteio ou vem depois dele.');
+  if (active && s.horaIncerta) issues.push('A importação indica meia-noite. Confira a hora do sorteio na fonte oficial antes de ajustar o limite.');
+  if (active && cutoff >= draw && (!s.horaIncerta || s.cortePosterior)) issues.push('Confira os horários. O limite do concurso coincide com o sorteio ou vem depois dele.');
   if (active && !gameCount) issues.push('Os números ainda não foram definidos.');
   if (active && s.registrado === false) issues.push(cutoff <= now
     ? 'Prazo encerrado sem confirmação de registro. Confira a situação na operação.'
     : 'Falta confirmar o registro do bolão.');
   if (s.status !== 'cancelado' && s.comprovantes === 0 && !s.comprovanteExterno) issues.push('Nenhum comprovante de aposta anexado ou vinculado.');
-  if (Number(s.comprovantes) > 0 && s.comprovantesVisiveis === 0 && !s.comprovanteExterno) issues.push('Nenhum comprovante anexado está visível aos participantes.');
+  if (s.status !== 'cancelado' && Number(s.comprovantes) > 0 && s.comprovantesVisiveis === 0) issues.push('Nenhum comprovante anexado está visível aos participantes.');
   const count = (test: (row: Fields) => boolean, title: string) => {
     const n = rows.filter(test).length;
     if (n) issues.push(title + ' (' + n + ').');
@@ -49,4 +50,52 @@ export function bestDrawCount(games: { numeros: number[] }[], draws: number[][])
     const hits = new Set(draw);
     return games.reduce((max, game) => Math.max(max, game.numeros.filter(n => hits.has(n)).length), best);
   }, 0);
+}
+
+const civilDate = new Intl.DateTimeFormat('pt-BR', { timeZone: 'America/Sao_Paulo', dateStyle: 'short' });
+export function drawLabel(pool: Fields, format: (v: unknown) => string) {
+  if (pool.horaIncerta) {
+    const date = new Date(String(pool.sorteio));
+    return (Number.isFinite(date.getTime()) ? civilDate.format(date) : 'Data a conferir') + ' · hora a confirmar';
+  }
+  return format(pool.sorteio) + (pool.projetado ? ' · previsão' : '');
+}
+
+export function proofLabel(pool: Fields) {
+  const total = Number(pool.provas ?? pool.comprovantes);
+  const visible = pool.comprovantesVisiveis;
+  const link = pool.comprovanteExterno ? ' · Link externo cadastrado' : '';
+  if (!Number.isFinite(total)) return 'Anexos a conferir' + link;
+  if (!total) return 'Sem anexo de aposta' + link;
+  return (typeof visible === 'number' ? 'Anexos visíveis aos cotistas · ' + visible + ' de ' + total : 'Anexos · ' + total) + link;
+}
+
+// Compara ocorrências individualmente. Uma linha do bilhete só cobre um jogo.
+export function checkTicket(raw: string, games: Fields[]) {
+  const key = (line: string) => {
+    const tokens = line.trim().split(/[\s,;–-]+/);
+    if (!tokens.every(t => /^\d{1,2}$/.test(t))) return '';
+    const numbers = tokens.map(Number);
+    if (new Set(numbers).size !== numbers.length) return '';
+    return numbers.sort((a,b) => a-b).join(',');
+  };
+  const index = new Map<string, number[]>();
+  const remaining = new Set<number>();
+  games.forEach((game,i) => {
+    remaining.add(i);
+    const k = key(String(game.dezenas));
+    if (!k) return;
+    if (!index.has(k)) index.set(k, []);
+    index.get(k)!.push(i);
+  });
+  const invalid: number[] = [], extra: number[] = [];
+  raw.split(/\r?\n/).forEach((line,i) => {
+    if (!line.trim()) return;
+    const k = key(line);
+    if (!k) { invalid.push(i+1); return; }
+    const pos = index.get(k)?.pop();
+    if (pos === undefined) extra.push(i+1);
+    else remaining.delete(pos);
+  });
+  return { matched: games.length - remaining.size, missing: [...remaining].map(i => games[i]!.ordem ?? i+1), invalid, extra };
 }

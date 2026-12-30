@@ -5,7 +5,7 @@ import { api, dateTime, modalityNames, type Rec } from './admin-ui';
 import { useCanOpen } from './staff-gate';
 import { poolCode } from '../lib/pool-code';
 import { actions, classify } from '../lib/monitor';
-import { matchesSheet } from '../lib/pool-sheet';
+import { drawLabel, proofLabel, matchesSheet } from '../lib/pool-sheet';
 import css from './monitor.module.css';
 
 const guidance: Record<string, string> = {
@@ -15,6 +15,8 @@ const guidance: Record<string, string> = {
   jogos: 'Cadastre os jogos e confira as dezenas antes do envio à lotérica.',
   registro: 'Confira o bilhete na lotérica e confirme o registro somente com evidência.',
   prova: 'Anexe o comprovante de aposta e confira se os participantes podem visualizá-lo.',
+  hora: 'A data importada indica meia-noite. Confira a hora na fonte oficial antes de ajustar o limite.',
+  visibilidade: 'Confira concurso, dezenas e dados pessoais do arquivo antes de autorizar a visualização pelos cotistas.',
   horario: 'Valide data, hora e fuso do concurso. O limite precisa vir antes do sorteio.',
 };
 const levels = ['Urgente', 'Atenção', 'A fazer'];
@@ -236,11 +238,11 @@ export function PendingView({ compact = false }: { compact?: boolean }) {
           </p>
           {visible.slice(0, limit).map(({ p, key, label, priority: level }) => {
             const target =
-              key === 'horario'
+              key === 'horario' || key === 'hora'
                 ? 'concursos'
                 : key === 'fiscal'
                   ? 'notas-fiscais'
-                  : key === 'prova'
+                  : key === 'prova' || key === 'visibilidade'
                     ? 'comprovantes'
                     : key === 'registro'
                       ? 'operacao'
@@ -279,19 +281,18 @@ export function PendingView({ compact = false }: { compact?: boolean }) {
                     {p.arquivado ? ' · Arquivado' : ''}
                   </p>
                   <small>
-                    Limite {dateTime(p.corte)} · Sorteio {dateTime(p.sorteio)}
+                    Limite {dateTime(p.corte)} · Sorteio {drawLabel(p, dateTime)}
                   </small>
                   {key === 'fiscal' && (
                     <small>
                       {p.notasErro} com erro · {p.semNota} sem nota vinculada
                     </small>
                   )}
-                  {key === 'registro' && (
+                  {['registro','prova','visibilidade'].includes(key) && (
                     <small>
-                      {p.provas || p.comprovanteExterno
-                        ? 'Há comprovante vinculado.'
-                        : 'Sem comprovante vinculado.'}{' '}
-                      {p.temVenda ? 'Há cotas pagas.' : ''}
+                      {p.jogosCadastrados} jogo(s) · {p.registrado ? 'Registro confirmado' : 'Registro pendente'}
+                      {p.temVenda ? ' · Há cotas pagas' : ''}<br />
+                      {proofLabel(p)}
                     </small>
                   )}
                   <p>{guidance[key]}</p>

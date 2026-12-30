@@ -1,3 +1,4 @@
+import { drawReview } from './draw-review';
 import { routineHealth } from '../common/routine-health';
 import { boletoReview } from '../payments/boleto-review';
 import { canManage } from '../admin/superadmin';
@@ -314,7 +315,7 @@ export class ReportsService {
         select: {
           id: true, status: true, registradoEm: true, comprovanteUrl: true, teste: true, arquivadoEm: true,
           criadoPor:true, criador:{select:{id:true,papel:true,nome:true,email:true,desativadoEm:true}},
-          concurso: { select: { modalidade: true, numeroConcurso: true, cutoffAt: true, dataSorteio: true } },
+          concurso: { select: { modalidade: true, numeroConcurso: true, cutoffAt: true, dataSorteio: true, fonteSincronizacao: true, especial: true } },
         },
       });
       if (!batch.length) break;
@@ -325,16 +326,16 @@ export class ReportsService {
       ]);
       const sold = new Set(paid.filter(x => Number(x._sum.quantidade)>0).map(x => x.bolaoId));
       for (const p of batch) {
-        const { jogosCadastrados, provas, notasErro, semNota, vencidas, divergencias } = states.get(p.id)!;
+        const { jogosCadastrados, provas, comprovantesVisiveis, notasErro, semNota, vencidas, divergencias } = states.get(p.id)!;
         items.push({
-          id:p.id, status:p.status, modalidade:p.concurso.modalidade, concurso:p.concurso.numeroConcurso,
+          ...drawReview(p.concurso), id:p.id, status:p.status, modalidade:p.concurso.modalidade, concurso:p.concurso.numeroConcurso,
           corte:p.concurso.cutoffAt, sorteio:p.concurso.dataSorteio, teste:p.teste, arquivado:Boolean(p.arquivadoEm),
           registrado:Boolean(p.registradoEm)||['registrado','apurado'].includes(p.status),
           comprovanteExterno:Boolean(p.comprovanteUrl), temVenda:sold.has(p.id),
           minha:p.criadoPor===actor.id,
           responsavel:p.criadoPor===actor.id?'Você':!p.criador||p.criador.desativadoEm?'Equipe administrativa':
             canManage(actor,p.criador)?p.criador.nome:'Responsável da equipe',
-          jogosCadastrados, provas, notasErro, semNota, vencidas, divergencias,
+          jogosCadastrados, provas, comprovantesVisiveis, notasErro, semNota, vencidas, divergencias,
         });
       }
       if (batch.length<100) break;
@@ -365,7 +366,7 @@ export class ReportsService {
       const waiting = qty([StatusCota.reservada]);
       const unlimited = pool.cotasIlimitadas || pool.totalCotas === null;
       return {
-        ...(monitoring?{...monitoring.get(pool.id),corte:pool.concurso.cutoffAt,
+        ...(monitoring?{...monitoring.get(pool.id),...drawReview(pool.concurso),corte:pool.concurso.cutoffAt,
           registrado:Boolean(pool.registradoEm)||['registrado','apurado'].includes(pool.status),
           comprovanteExterno:Boolean(pool.comprovanteUrl),teste:pool.teste,arquivado:Boolean(pool.arquivadoEm)}:{}),
         codigoBolao: poolCode(pool.id), id: pool.id, status: pool.status, modalidade: pool.concurso.modalidade, concurso: pool.concurso.numeroConcurso, sorteio: pool.concurso.dataSorteio, grupo: pool.grupo.nome,
@@ -561,7 +562,7 @@ export class ReportsService {
       { name: 'Resumo', columns: [{ key: 'campo', header: 'Indicador', width: 28 }, { key: 'valor', header: 'Valor', width: 30 }], rows: summaryRows },
       { name: 'Jogos', columns: [{ key: 'codigoBolao', header: 'Código BL', width: 29 }, { key: 'ordem', header: 'Jogo', type: 'int', width: 8 }, { key: 'dezenas', header: 'Dezenas', width: 50 }, { key: 'quantidade', header: 'Qtd. dezenas', type: 'int' }, { key: 'custo', header: 'Custo', type: 'money' }], rows: games },
     ], pdf);
-    return 'json' in delivered ? { resumo: { ...summary, cotasLivres: free, percentualVendido: soldPct }, liberacao: { ...gate, interessados: interested }, jogos: games, colunas: sheetColumns, linhas: rows } : delivered;
+    return 'json' in delivered ? { resumo: { ...summary, ...drawReview(pool.concurso), cotasLivres: free, percentualVendido: soldPct }, liberacao: { ...gate, interessados: interested }, jogos: games, colunas: sheetColumns, linhas: rows } : delivered;
   }
 
   /** Comissões por afiliado, com pendente/paga/cancelada. */

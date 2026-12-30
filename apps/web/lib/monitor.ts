@@ -6,7 +6,9 @@ export const actions = [
   ['jogos', 'Sem jogos'],
   ['registro', 'Registro pendente'],
   ['prova', 'Sem comprovante'],
-  ['horario', 'Horários inconsistentes'],
+  ['visibilidade', 'Comprovante restrito'],
+  ['hora', 'Hora a confirmar'],
+  ['horario', 'Conflito de horários'],
 ] as const;
 export function classify(pool: RecordData, now: number) {
   const reasons: { key: string; label: string; priority: number }[] = [];
@@ -16,7 +18,11 @@ export function classify(pool: RecordData, now: number) {
   const cutoff = Date.parse(String(pool.corte));
   const draw = Date.parse(String(pool.sorteio));
   if (Number(pool.divergencias) > 0) add('divergencias', 'Conferir pagamento (' + pool.divergencias + ')', 0);
-  if (live && cutoff >= draw) add('horario', 'Revisar horários', 1);
+  if (live && pool.horaIncerta && !pool.cortePosterior)
+    add('hora', 'Confirmar hora do sorteio', 1);
+  else if (live && cutoff >= draw) add('horario', 'Revisar horários', 1);
+  if (pool.status !== 'cancelado' && sold && Number(pool.provas) > 0 && pool.comprovantesVisiveis === 0)
+    add('visibilidade', 'Comprovante restrito à equipe', 1);
   if (live && pool.jogosCadastrados === 0) add('jogos', 'Sem jogos', sold ? 0 : 2);
   if (live && pool.registrado === false) {
     const expired = cutoff <= now,

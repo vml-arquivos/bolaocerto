@@ -37,6 +37,7 @@ export async function monitorPools(db: PrismaService, ids: string[], now: Date) 
       {
         jogosCadastrados: 0,
         provas: 0,
+        comprovantesVisiveis: 0,
         notasErro: 0,
         semNota: 0,
         vencidas: 0,
@@ -50,7 +51,7 @@ export async function monitorPools(db: PrismaService, ids: string[], now: Date) 
   const [games, proofs, shares] = await Promise.all([
     db.jogoBolao.groupBy({ by: ['bolaoId'], where, _count: { _all: true } }),
     db.anexo.groupBy({
-      by: ['bolaoId'],
+      by: ['bolaoId', 'visivelParticipantes'],
       where: { ...where, cotaId: null, removidoEm: null, tipo: { in: [...PROOF_TYPES] } },
       _count: { _all: true },
     }),
@@ -66,7 +67,11 @@ export async function monitorPools(db: PrismaService, ids: string[], now: Date) 
     }),
   ]);
   for (const x of games) result.get(x.bolaoId)!.jogosCadastrados = x._count._all;
-  for (const x of proofs) if (x.bolaoId) result.get(x.bolaoId)!.provas = x._count._all;
+  for (const x of proofs) if (x.bolaoId) {
+    const entry = result.get(x.bolaoId)!;
+    entry.provas += x._count._all;
+    if (x.visivelParticipantes) entry.comprovantesVisiveis += x._count._all;
+  }
   for (const x of shares) {
     const state = result.get(x.bolaoId)!;
     const pay = x.pagamento;
