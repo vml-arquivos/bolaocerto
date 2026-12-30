@@ -363,6 +363,10 @@ export class PaymentsService {
    * Conciliação ativa: consulta no provedor as cobranças pendentes (garante a baixa mesmo
    * se o webhook falhar) e cancela cobranças cujas reservas já expiraram.
    */
+  get reconciliationEnabled() {
+    return this.enabled && [...this.providers.values()].some(provider => !!provider.fetchStatus);
+  }
+
   async reconcilePending(): Promise<{ verificados: number; confirmados: number; cancelados: number; erros: number }> {
     const summary = { verificados: 0, confirmados: 0, cancelados: 0, erros: 0 };
     if (!this.enabled) return summary;

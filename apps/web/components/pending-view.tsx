@@ -18,7 +18,15 @@ const guidance: Record<string, string> = {
   horario: 'Valide data, hora e fuso do concurso. O limite precisa vir antes do sorteio.',
 };
 const levels = ['Urgente', 'Atenção', 'A fazer'];
-type Data = { atualizadoEm: string; items: Rec[] };
+const names = { reservas: 'Expiração de reservas', conciliacao: 'Conciliação de pagamentos' };
+const states = {
+  normal: 'Em dia', aguardando: 'Aguardando primeira execução', falha: 'Falha na execução',
+  parcial: 'Execução com erros', atrasada: 'Sem execução recente',
+  desativada: 'Desativada', indisponivel: 'Monitor indisponível',
+};
+type Routine = { id: keyof typeof names; estado: keyof typeof states; intervaloMin: number;
+  ultimaExecucao: string | null; ultimoSucesso: string | null; erros: number };
+type Data = { rotinas?: Routine[]; atualizadoEm: string; items: Rec[] };
 
 export function PendingView({ compact = false }: { compact?: boolean }) {
   const [mine, setMine] = useState(false);
@@ -87,21 +95,25 @@ export function PendingView({ compact = false }: { compact?: boolean }) {
     (scope==='todos'||(scope==='reais'?!p.teste&&!p.arquivado:scope==='teste'?p.teste:p.arquivado))&&
     matchesSheet(term,[p.id,poolCode(p.id),p.concurso,p.modalidade,modalityNames[p.modalidade]]));
   const own = jobs.filter((j) => j.p.minha);
+  const routines = data?.rotinas ?? [];
+  const alerts = routines.filter(r => !['normal', 'aguardando'].includes(r.estado));
+  const warning = alerts.map(r => names[r.id] + ' · ' + states[r.estado]).join(' / ');
   if (compact) {
     const first = jobs[0];
-    if (!first && !error) return null;
+    if (!first && !error && !warning) return null;
     const urgent = jobs.filter((j) => j.priority === 0).length;
     return (
-      <Link href="/admin?view=pendencias" className={css.callout} data-urgent={urgent > 0}>
+      <Link href="/admin?view=pendencias" className={css.callout} data-urgent={urgent > 0 || !!warning}>
         <span aria-hidden="true">!</span>
         <div>
           <strong>
             {error
               ? 'Conferir pendências'
-              : own.length
+              : !first ? 'Verificar rotinas automáticas' : own.length
                 ? 'Você tem ' + own.length + ' pendência(s)'
                 : 'Pendências da equipe · ' + jobs.length}
           </strong>
+          {warning && <small>{warning}</small>}
           {first && (
             <small>
               {poolCode(first.p.id)} · {first.label}
@@ -130,6 +142,21 @@ export function PendingView({ compact = false }: { compact?: boolean }) {
         <p role="alert" className={css.problem}>
           {error} {data && 'Exibindo a última consulta.'}
         </p>
+      )}
+      {routines.length > 0 && (
+        <section className={css.panel} aria-label="Rotinas automáticas">
+          <h2>Rotinas automáticas</h2>
+          {routines.map(r => (
+            <div key={r.id} className={alerts.includes(r) ? css.problem : undefined}>
+              <strong>{names[r.id]} · {states[r.estado]}</strong>
+              <div>Intervalo de {r.intervaloMin} min · Última execução {dateTime(r.ultimaExecucao)}
+                {r.erros > 0 && ' · Itens com erro na última execução ' + r.erros}</div>
+              <small>Último sucesso {dateTime(r.ultimoSucesso)} (Brasília)</small>
+            </div>
+          ))}
+          {warning && <p role="alert">Acione a equipe técnica para verificar a configuração e os logs da API.
+            Confira o pagamento no provedor antes de liberar cotas ou dar baixa.</p>}
+        </section>
       )}
       {data && (
         <section className={css.panel} aria-label="Pendências da equipe">

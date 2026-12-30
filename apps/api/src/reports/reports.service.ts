@@ -1,3 +1,4 @@
+import { routineHealth } from '../common/routine-health';
 import { boletoReview } from '../payments/boleto-review';
 import { canManage } from '../admin/superadmin';
 import { monitorPools, reconcileRow, selectedPools } from './pool-monitor';
@@ -339,7 +340,7 @@ export class ReportsService {
       if (batch.length<100) break;
       after=batch[batch.length-1]!.id;
     }
-    return { atualizadoEm: now, items };
+    return { atualizadoEm: now, items, rotinas: await routineHealth(this.prisma, new Date()) };
   }
 
   async pools(query: ReportQueryDto, admin?: AuthUser): Promise<Row[] | ReportFile | Preview | { json: true }> {

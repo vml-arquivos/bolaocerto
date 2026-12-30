@@ -217,18 +217,28 @@ export class SharesService {
     return { cotaId: share.id, faixaPremio: share.faixaPremio, valorPremio: share.valorPremio?.toFixed(2) ?? null, instrucoes: 'O prêmio deve ser resgatado diretamente na Caixa ou em lotérica, com o comprovante individual vinculado ao CPF do titular.' };
   }
 
-  async expireReservations(): Promise<number> {
-    const expired = await this.prisma.cota.findMany({ where: { status: StatusCota.reservada, expiraReservaEm: { lt: new Date() } }, select: { id: true, bolaoId: true, quantidade: true } });
+  async expireReservations(onError?: (id: string) => void): Promise<number> {
+    const expired = await this.prisma.cota.findMany({ where: { status: StatusCota.reservada, expiraReservaEm: { lt: new Date() } }, select: { id: true, bolaoId: true, quantidade: true, expiraReservaEm: true } });
     let count = 0;
     for (const share of expired) {
-      await this.prisma.$transaction(async (tx) => {
-        await tx.$queryRaw`SELECT id FROM boloes WHERE id = ${share.bolaoId}::uuid FOR UPDATE`;
-        const updated = await tx.cota.updateMany({ where: { id: share.id, status: StatusCota.reservada, expiraReservaEm: { lt: new Date() } }, data: { status: StatusCota.cancelada } });
-        if (updated.count === 0) return;
-        await tx.bolao.update({ where: { id: share.bolaoId }, data: { cotasVendidas: { decrement: share.quantidade } } });
-        await this.audit.record(tx, { entidade: 'cota', entidadeId: share.id, evento: 'cota.reservada.expirada', payloadDepois: { quantidade: share.quantidade } });
-        count += 1;
-      });
+      try {
+        const changed = await this.prisma.$transaction(async (tx) => {
+          await tx.$queryRaw`SELECT id FROM boloes WHERE id = ${share.bolaoId}::uuid FOR UPDATE`;
+          const updated = await tx.cota.updateMany({ where: { id: share.id, status: StatusCota.reservada, expiraReservaEm: { lt: new Date() } }, data: { status: StatusCota.cancelada } });
+          if (updated.count === 0) return false;
+          await tx.bolao.update({ where: { id: share.bolaoId }, data: { cotasVendidas: { decrement: share.quantidade } } });
+          await this.audit.record(tx, { entidade: 'cota', entidadeId: share.id, evento: 'cota.reservada.expirada', payloadDepois: {
+            quantidade: share.quantidade,
+            prazoReserva: share.expiraReservaEm?.toISOString() ?? null,
+            atrasoSegundos: share.expiraReservaEm ? Math.max(0, Math.floor((Date.now() - share.expiraReservaEm.getTime()) / 1000)) : null,
+          } });
+          return true;
+        });
+        if (changed) count++;
+      } catch (error) {
+        if (!onError) throw error;
+        onError(share.id);
+      }
     }
     return count;
   }
