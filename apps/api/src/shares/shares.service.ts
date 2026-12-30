@@ -1,3 +1,4 @@
+import { saleDeadline,paymentLimit } from '../pools/deadline';
 import { cancellationInfo } from '../payments/cancellation-rules';
 import { hasSaleProof } from '../attachments/proof';
 import { approvedDocument } from '../legal/documents';
@@ -69,8 +70,9 @@ export class SharesService {
         const left = remainingForPerson(pool.maxCotasPorPessoa, mine._sum.quantidade ?? 0) ?? 0;
         if (dto.quantidade > left) throw new ConflictException(left > 0 ? `Cada pessoa pode ter no máximo ${pool.maxCotasPorPessoa} cotas neste bolão. Você ainda pode pegar ${left}.` : `Cada pessoa pode ter no máximo ${pool.maxCotasPorPessoa} cotas neste bolão e você já atingiu o limite.`);
       }
-      const contestDeadline = await tx.concurso.findUniqueOrThrow({ where: { id: pool.concursoId }, select: { cutoffAt: true, status: true, resultado: { select: { id: true } } } });
-      if (contestDeadline.cutoffAt <= new Date() || contestDeadline.resultado || (contestDeadline.status && contestDeadline.status !== 'aberto')) throw new ConflictException('O prazo de compra deste concurso encerrou.');
+      const contestDeadline = await tx.concurso.findUniqueOrThrow({ where: { id: pool.concursoId }, select: { cutoffAt: true, dataSorteio:true, fonteSincronizacao:true, especial:true, status: true, resultado: { select: { id: true } } } });
+      const finalLimit=saleDeadline(pool,contestDeadline);
+      if (finalLimit <= new Date() || contestDeadline.resultado || (contestDeadline.status && contestDeadline.status !== 'aberto')) throw new ConflictException('O prazo de compra deste concurso encerrou.');
       if (pool.status !== StatusBolao.aberto || (!pool.cotasIlimitadas && (pool.totalCotas === null || pool.cotasVendidas + dto.quantidade > pool.totalCotas))) throw new ConflictException('Cotas insuficientes ou bolão indisponível.');
       if (pool.premioMinimoLiberacao !== null && pool.premioMinimoLiberacao !== undefined) {
         const contest = await tx.concurso.findUnique({ where: { id: pool.concursoId }, select: { valorEstimadoPremio: true } });
@@ -98,6 +100,7 @@ export class SharesService {
       // Cupom: o código digitado ou o automático a que a pessoa tem direito. O desconto sai da taxa; o custo dos jogos não muda.
       const baseAmounts = amountsForPool(pool, dto.quantidade, 0);
       const coupon = dto.cupom?.trim() || autoCoupon ? await resolveCoupon(tx, { userId: user.id, code: dto.cupom, grossCents: couponCents(baseAmounts.gross), feeCents: couponCents(baseAmounts.adminFee), minPayableCents: minPayableCents(process.env.CORA_MIN_AMOUNT) }) : null;
+      if(Math.min(expiresAt.getTime(),finalLimit.getTime())<=Date.now())throw new ConflictException('O prazo da reserva encerrou.');
       const share = await tx.cota.create({
         data: {
           bolaoId: pool.id,
@@ -107,7 +110,7 @@ export class SharesService {
           quantidade: dto.quantidade,
           afiliadoReferenciaId: referenceAffiliateId,
           status: StatusCota.reservada,
-          expiraReservaEm: new Date(Math.min(expiresAt.getTime(), contestDeadline.cutoffAt.getTime())),
+          expiraReservaEm: new Date(Math.min(expiresAt.getTime(), finalLimit.getTime())),
           mandato: { create: { usuarioId: user.id, textoHash: document.hash, textoSnapshot: document.texto, versao: document.versao, pedidoSnapshot: { bolaoId: pool.id, concursoId: pool.concursoId, quantidade: dto.quantidade, valorCota: pool.valorCota.toString(), taxaAdministracaoPct: pool.taxaAdministracaoPct.toString(), modeloOperacional: pool.modeloOperacional, numerosApostados: pool.numerosApostados, jogos: (pool.jogos ?? []).map(j => ({ ordem: j.ordem, numeros: j.numeros, custo: j.custo.toString() })), precificacao: pool.precificacao }, ipAceite: requestMeta.ip, userAgent: requestMeta.userAgent } },
         },
         include: { mandato: true },
@@ -160,7 +163,8 @@ export class SharesService {
         qrCodeUrl: share.pagamento.qrCodeUrl,
         linhaDigitavel: share.pagamento.linhaDigitavel,
         boletoUrl: share.pagamento.boletoUrl,
-        vencimentoEm: share.pagamento.vencimentoEm,
+        vencimentoEm: share.pagamento.vencimentoEm,statusCota:share.status,
+        prazoReservaEm:share.pagamento.status==='pendente'?paymentLimit(share,share.pagamento.vencimentoEm):null,
         notaFiscal: share.pagamento.notaFiscal && share.pagamento.notaFiscal.status !== 'cancelada' ? { status: share.pagamento.notaFiscal.status, numero: share.pagamento.notaFiscal.numero, pdfUrl: share.pagamento.notaFiscal.pdfUrl } : null,
       } : null,
     }));

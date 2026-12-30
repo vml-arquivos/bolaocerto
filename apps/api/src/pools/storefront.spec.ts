@@ -1,6 +1,6 @@
 import { Prisma } from '@prisma/client';
 import { PoolsService } from './pools.service';
-const base = (extra: object = {}) => ({ id: 'p1', status: 'aberto', numerosApostados: [1,2,3,4,5,6], jogos: [], valorCota: new Prisma.Decimal(6), taxaAdministracaoPct: new Prisma.Decimal(0), totalCotas: 10, cotasVendidas: 1, cotasIlimitadas: false, ...extra });
+const base = (extra: object = {}) => ({ id: 'p1', concurso:{dataSorteio:new Date(Date.now()+7200000),cutoffAt:new Date(Date.now()+3600000)}, status: 'aberto', numerosApostados: [1,2,3,4,5,6], jogos: [], valorCota: new Prisma.Decimal(6), taxaAdministracaoPct: new Prisma.Decimal(0), totalCotas: 10, cotasVendidas: 1, cotasIlimitadas: false, ...extra });
 function setup(rows: any[]) {
   const findMany = jest.fn().mockResolvedValue(rows);
   return { findMany, service: new PoolsService({ bolao: { findMany, fields: { cotasVendidas: 'field-reference' } } } as never, {} as never) };

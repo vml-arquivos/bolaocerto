@@ -1,3 +1,4 @@
+import { contestCutoff } from '../pools/deadline';
 import { BadRequestException, ConflictException, ForbiddenException, Injectable, NotFoundException } from '@nestjs/common';
 import { Prisma, StatusBolao, StatusCota } from '@prisma/client';
 import { AttachmentsService, UploadedFileLike } from '../attachments/attachments.service';
@@ -20,7 +21,7 @@ const PROOF_TYPES = ['comprovante_aposta', 'jogos_registrados'] as const;
 const PAID: StatusCota[] = [StatusCota.paga, StatusCota.registrada, StatusCota.apurada, StatusCota.premiada];
 
 const poolInclude = {
-  concurso: { select: { modalidade: true, numeroConcurso: true, nomeEspecial: true, dataSorteio: true, cutoffAt: true, numeroDefinido: true } },
+  concurso: { select: { modalidade: true, numeroConcurso: true, nomeEspecial: true, dataSorteio: true, cutoffAt: true, especial: true, fonteSincronizacao: true, numeroDefinido: true } },
   jogos: { orderBy: { ordem: 'asc' as const }, select: { ordem: true, numeros: true, quantidadeDezenas: true, custo: true } },
   cotas: { where: { status: { in: [...PAID, StatusCota.reservada] } }, select: { status: true, quantidade: true, expiraReservaEm: true } },
   anexos: { where: { removidoEm: null, cotaId: null, tipo: { in: [...PROOF_TYPES] } }, orderBy: { criadoEm: 'asc' as const }, select: { id: true, tipo: true, nomeOriginal: true, criadoEm: true } },
@@ -39,7 +40,7 @@ export function lotterySituation(pool: { status: StatusBolao; jogos: unknown[]; 
   if (REGISTERED_STATUSES.includes(pool.status)) return 'registrado';
   if (!pool.jogos.length && !pool.numerosApostados.length) return 'sem_numeros';
   if (pool.anexos.length) return 'comprovante_enviado';
-  if (pool.concurso.cutoffAt.getTime() <= now.getTime()) return 'atrasado';
+  if (contestCutoff(pool.concurso).getTime() <= now.getTime()) return 'atrasado';
   return 'a_registrar';
 }
 
@@ -83,7 +84,7 @@ export class LotericasService {
       numeroConcurso: pool.concurso.numeroConcurso,
       nomeEspecial: pool.concurso.nomeEspecial,
       dataSorteio: pool.concurso.dataSorteio,
-      prazo: pool.concurso.cutoffAt,
+      prazo: contestCutoff(pool.concurso),
       status: pool.status,
       situacao: lotterySituation(pool, now),
       jogos,
@@ -209,10 +210,10 @@ export class LotericasService {
     const now = new Date();
     await this.prisma.$transaction(async (tx) => {
       await tx.bolao.update({ where: { id: pool.id }, data: { lotericaParceiraId: lottery.id, lotericaEnviadoEm: now, lotericaVistoEm: null } });
-      await tx.mensagemLoterica.create({ data: { lotericaId: lottery.id, bolaoId: pool.id, autorId: actor.id, daEquipe: true, texto: `Novo jogo para registrar: ${poolTitle(pool)}. Prazo: ${brTime(pool.concurso.cutoffAt)}.` } });
+      await tx.mensagemLoterica.create({ data: { lotericaId: lottery.id, bolaoId: pool.id, autorId: actor.id, daEquipe: true, texto: `Novo jogo para registrar: ${poolTitle(pool)}. Prazo: ${brTime(contestCutoff(pool.concurso))}.` } });
       await this.audit.record(tx, { entidade: 'bolao', entidadeId: pool.id, evento: 'bolao.enviado_loterica', atorId: actor.id, payloadAntes: { lotericaId: pool.lotericaParceiraId }, payloadDepois: { lotericaId: lottery.id } });
     });
-    await this.notifications.notify(lottery.usuarioOperacionalId, 'loterica.novo_jogo', { titulo: 'Novo jogo para registrar', mensagem: `Bolão ${poolTitle(pool)}. Prazo para registrar: ${brTime(pool.concurso.cutoffAt)}.`, link: '/loterica' });
+    await this.notifications.notify(lottery.usuarioOperacionalId, 'loterica.novo_jogo', { titulo: 'Novo jogo para registrar', mensagem: `Bolão ${poolTitle(pool)}. Prazo para registrar: ${brTime(contestCutoff(pool.concurso))}.`, link: '/loterica' });
     return { id: pool.id, loterica: { id: lottery.id, razaoSocial: lottery.razaoSocial } };
   }
 

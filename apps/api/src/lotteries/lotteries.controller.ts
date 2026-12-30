@@ -23,8 +23,8 @@ export class LotteriesController {
   @Header('Cache-Control','no-store')
   @UseGuards(JwtAuthGuard, RolesGuard)
   @Roles('admin')
-  preview(@Param('id',ParseUUIDPipe) id:string) {
-    return this.integrity.inspect(id);
+  preview(@Param('id',ParseUUIDPipe) id:string,@Query('hora') hora?:string) {
+    return this.integrity.inspect(id,hora);
   }
 
   @Post('admin/concursos/integridade/:id')

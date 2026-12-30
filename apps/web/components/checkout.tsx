@@ -1,5 +1,5 @@
 'use client';
-import { boletoState } from '../lib/boleto-state';
+import { paymentNotice,unallocated } from '../lib/boleto-state';
 import { WhatsappJoin } from './community-link';
 import Link from 'next/link';
 import { useCallback, useEffect, useMemo, useRef, useState } from 'react';
@@ -8,7 +8,7 @@ import { AvisoNaoRegistra } from './aviso-nao-registra';
 import { PixQr } from './pix-qr';
 
 type Payment = {
-  status: string; statusCota?:string; metodo?: string; valorBruto?: string; vencimentoEm?: string | null;
+  status: string; statusCota?:string; prazoReservaEm?:string|null; metodo?: string; valorBruto?: string; vencimentoEm?: string | null;
   qrCodePix?: string | null; linhaDigitavel?: string | null; boletoUrl?: string | null; checkoutUrl?: string | null;
 };
 type Summary = { voltar?: string; titulo?: string; quantidade?: number; titular?: string };
@@ -42,7 +42,7 @@ function useCountdown(until?: string | null) {
   const [now, setNow] = useState(() => Date.now());
   useEffect(() => { const timer = window.setInterval(() => setNow(Date.now()), 1000); return () => window.clearInterval(timer); }, []);
   if (!until) return null;
-  const left = Math.max(0, Math.floor((new Date(until).getTime() - now) / 1000));
+  const left = Math.max(0, Math.ceil((new Date(until).getTime() - now) / 1000));
   return { left, label: `${String(Math.floor(left / 60)).padStart(2, '0')}:${String(left % 60).padStart(2, '0')}`, days: Math.floor(left / 86400) };
 }
 
@@ -128,7 +128,8 @@ export function Checkout({ shareId, voltar }: { shareId: string; voltar?: string
     return () => { window.clearInterval(timer); window.removeEventListener('focus', onFocus); };
   }, [payment, load]);
 
-  const paid = payment?.status === 'confirmado';
+  const pendingReview=payment&&unallocated(payment);
+  const paid = payment?.status === 'confirmado'&&!pendingReview;
   useEffect(() => {
     if (!paid || confirmedAt.current) return;
     confirmedAt.current = true;
@@ -141,11 +142,11 @@ export function Checkout({ shareId, voltar }: { shareId: string; voltar?: string
     return () => window.clearTimeout(timer);
   }, [redirectIn, back]);
 
-  const countdown = useCountdown(payment?.status === 'pendente' ? payment?.vencimentoEm : null);
+  const countdown = useCountdown(payment?.status === 'pendente' ? payment.prazoReservaEm??payment.vencimentoEm : null);
   const method = payment?.metodo;
   const isBoleto = method === 'boleto';
   const isCard = method === 'cartao';
-  const slipNotice=payment?boletoState(payment,Date.now()):null;
+  const slipNotice=payment?paymentNotice(payment,Date.now()):null;
   const failed = payment?.status === 'falhou' || payment?.status === 'estornado';
   const expired = Boolean(countdown && countdown.left === 0 && !isBoleto);
 
@@ -153,7 +154,7 @@ export function Checkout({ shareId, voltar }: { shareId: string; voltar?: string
     <div className="checkout-head">
       <Link className="checkout-back" href={back}>← Voltar ao bolão</Link>
       <span className="overline">Pagamento seguro</span>
-      <h1>{paid ? 'Pagamento confirmado' : failed ? 'Cobrança encerrada' : slipNotice ? 'Conferir boleto' : isCard ? 'Pague no cartão' : isBoleto ? 'Pague o boleto' : 'Pague com Pix'}</h1>
+      <h1>{pendingReview?'Conferir pagamento':paid ? 'Pagamento confirmado' : failed ? 'Cobrança encerrada' : slipNotice ? 'Conferir pagamento' : isCard ? 'Pague no cartão' : isBoleto ? 'Pague o boleto' : 'Pague com Pix'}</h1>
       {summary.titulo && <p className="muted">{summary.titulo}{summary.quantidade ? ` · ${summary.quantidade} ${summary.quantidade === 1 ? 'cota' : 'cotas'}` : ''}{summary.titular ? ` · titular ${summary.titular}` : ''}</p>}
     </div>
 
@@ -161,6 +162,7 @@ export function Checkout({ shareId, voltar }: { shareId: string; voltar?: string
     {error && <div className="checkout-card checkout-state is-error" role="alert"><strong>{error}</strong><Link className="button button-secondary" href={back}>Voltar ao bolão</Link></div>}
     {!error && !payment && <div className="checkout-card checkout-state" role="status"><span className="checkout-spinner" aria-hidden="true" /><strong>Carregando o seu pagamento…</strong></div>}
 
+    {pendingReview&&<div className="checkout-card checkout-state" role="alert"><strong>Pagamento recebido. Cota ainda sem confirmação.</strong><p>Não pague novamente. Consulte a equipe para verificar a vinculação do pagamento.</p><Link href="/minha-conta">Ver minhas cotas</Link></div>}
     {payment && paid && <div className="checkout-card checkout-state is-success" role="status">
       <span className="checkout-check" aria-hidden="true">✓</span>
       <strong>Pagamento confirmado!</strong>
@@ -185,7 +187,7 @@ export function Checkout({ shareId, voltar }: { shareId: string; voltar?: string
       <Link className="checkout-link" href="/minha-conta">Ver minhas cotas</Link>
       {payment?.statusCota==='reservada'&&<CancelPurchase shareId={shareId} back={back}/>}
     </div>}
-    {payment && !paid && !failed && !slipNotice && <div className="checkout-grid">
+    {payment && !pendingReview && !paid && !failed && !slipNotice && <div className="checkout-grid">
       <section className="checkout-card checkout-pay" aria-label="Pagamento">
         {payment.valorBruto && <div className="checkout-amount"><span>Valor a pagar</span><strong>{money(payment.valorBruto)}</strong></div>}
         <WalletPay shareId={shareId} valorBruto={payment.valorBruto} onPaid={() => void load()} />

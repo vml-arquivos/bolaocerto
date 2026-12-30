@@ -136,6 +136,7 @@ export function PendingView({ compact = false }: { compact?: boolean }) {
       </Link>
     );
   }
+  const affected=new Set(jobs.map(j=>j.p.id)).size;
   const critical=new Set(jobs.filter(j=>j.priority===0).map(j=>j.p.id));
   const response=submitted?answerQuestion(allJobs,submitted):null;
   const themed = (mine ? own : jobs).filter((j) => !category || j.key === category);
@@ -157,9 +158,9 @@ export function PendingView({ compact = false }: { compact?: boolean }) {
       )}
       {data&&<section className={css.panel} aria-label="Central de inconsistências">
         <h2>Central de inconsistências</h2>
-        <p>Equipe · {new Set(jobs.map(j=>j.p.id)).size} bolões com pendências · {critical.size} críticos. Contagem por bolão no escopo e busca atuais, antes dos filtros de responsável, assunto e prioridade.</p>
+        <p>Equipe · {affected} {affected===1?'bolão com pendências':'bolões com pendências'} · {critical.size} {critical.size===1?'crítico':'críticos'}. Contagem por bolão no escopo e busca atuais, antes dos filtros de responsável, assunto e prioridade.</p>
         <div className={css.bar}>
-          <button type="button" onClick={()=>{setMine(false);setCategory('');setPriority(0)}}>Ver críticos · {critical.size}</button>
+          <button type="button" onClick={()=>{setMine(false);setCategory('');setPriority(0)}}>{critical.size===1?'Ver crítico':'Ver críticos'} · {critical.size}</button>
           {actions.filter(([k])=>['ocupacao','capacidade','rateio','transferencia','duplicidade','divergencias','registro','visibilidade'].includes(k)).map(([k,title])=>{
             const count=jobs.filter(j=>j.key===k).length;
             return count>0?<button key={k} type="button" aria-pressed={category===k} onClick={()=>{setMine(false);setCategory(category===k?'':k);setPriority(-1)}}>{title} · {count}</button>:null

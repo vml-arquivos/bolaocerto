@@ -1,3 +1,4 @@
+import { contestCutoff } from '../pools/deadline';
 import { BadRequestException, ConflictException, Injectable, NotFoundException, Optional, ServiceUnavailableException } from '@nestjs/common';
 import { ConfigService } from '@nestjs/config';
 import { Prisma } from '@prisma/client';
@@ -13,7 +14,7 @@ import {
   ModalidadeLoteria,
   normalizeCaixaContestPayload,
   parseCaixaDate,
-  preserveFestivalSchedule,
+  syncSchedule, validContestPair, importedCutoff,
   resolveCaixaTimeout,
   adoptProvisionalContests,
   FestaTx,
@@ -51,12 +52,12 @@ export class LotteriesService {
       where: {
         ...(allowed ? { modalidade: allowed } : {}),
         ...kind,
-        ...(openOnly ? { status: 'aberto', cutoffAt: { gt: new Date() } } : { status }),
+        ...(openOnly ? { status: 'aberto', cutoffAt: { gt: new Date() },resultado:{is:null} } : { status }),
       },
       orderBy: [{ dataSorteio: openOnly ? 'asc' : 'desc' }, { modalidade: 'asc' }],
       take: 100,
     });
-    return contests.map((contest) => this.toPublicContest(contest));
+    return contests.filter(c=>!openOnly||contestCutoff(c)>new Date()).map((contest) => this.toPublicContest(contest));
   }
 
   /** Fecha os concursos abertos cujo prazo já passou. Retorna quantos foram fechados. */
@@ -145,7 +146,7 @@ export class LotteriesService {
         if (data.numero !== numero || !drawDate || drawn || drawDate.getTime() <= Date.now()) break;
         const existing = await this.prisma.concurso.findUnique({ where: { modalidade_numeroConcurso: { modalidade, numeroConcurso: numero } } });
         if (existing && existing.fonteSincronizacao !== FONTE_PROJETADA) continue;
-        const cutoffAt = calculateBrazilCutoff(drawDate, horarioCorteLocal);
+        const cutoffAt = importedCutoff(drawDate, horarioCorteLocal);
         if (existing) await this.prisma.concurso.update({ where: { id: existing.id }, data: { dataSorteio: drawDate, cutoffAt, fonteSincronizacao: source, sincronizadoEm: new Date() } });
         else await this.prisma.concurso.create({ data: { modalidade, numeroConcurso: numero, dataSorteio: drawDate, cutoffAt, valorEstimadoPremio: null, acumulado: false, status: cutoffAt.getTime() > Date.now() ? 'aberto' : 'fechado', fonteSincronizacao: source } });
         added += 1;
@@ -220,10 +221,11 @@ export class LotteriesService {
     const cutoffAt = festivalCutoff(drawDate, horarioCorteLocal);
     await this.prisma.$transaction(async (tx) => {
       await adoptProvisionalContests(tx as unknown as FestaTx, modalidade, numero, drawDate);
-      const existing = await tx.concurso.findUnique({ where: { modalidade_numeroConcurso: { modalidade, numeroConcurso: numero } } });
+      const existing = await tx.concurso.findUnique({ where: { modalidade_numeroConcurso: { modalidade, numeroConcurso: numero } }, include: { resultado: { select: { id: true } } } });
       if (existing) {
-        if (existing.status === 'apurado') return;
-        await tx.concurso.update({ where: { id: existing.id }, data: { especial: existing.especial ?? preset.chave, nomeEspecial: existing.nomeEspecial ?? preset.nome, numeroDefinido: true, dataSorteio: drawDate, cutoffAt, status: cutoffAt.getTime() > Date.now() ? 'aberto' : existing.status, sincronizadoEm: new Date() } });
+        if (existing.status === 'apurado' || existing.status === 'fechado' || existing.resultado) return;
+        const limit = existing.cutoffAt && existing.cutoffAt < cutoffAt && brazilDayKey(existing.dataSorteio) === brazilDayKey(drawDate) ? existing.cutoffAt : cutoffAt;
+        await tx.concurso.update({ where: { id: existing.id, status: existing.status, resultado: { is: null } }, data: { especial: existing.especial ?? preset.chave, nomeEspecial: existing.nomeEspecial ?? preset.nome, numeroDefinido: true, dataSorteio: drawDate, cutoffAt: limit, status: limit.getTime() > Date.now() ? 'aberto' : existing.status, sincronizadoEm: new Date() } });
       } else {
         await tx.concurso.create({ data: { modalidade, numeroConcurso: numero, dataSorteio: drawDate, cutoffAt, valorEstimadoPremio: null, acumulado: false, status: cutoffAt.getTime() > Date.now() ? 'aberto' : 'fechado', fonteSincronizacao: 'caixa', especial: preset.chave, nomeEspecial: preset.nome, numeroDefinido: true } });
       }
@@ -256,8 +258,10 @@ export class LotteriesService {
       throw new ServiceUnavailableException(`Resposta incompleta da CAIXA para ${modalidade}: concurso ou datas inválidos.`);
     }
 
-    const currentCutoffAt = calculateBrazilCutoff(currentDrawDate, horarioCorteLocal);
-    const nextCutoffAt = calculateBrazilCutoff(nextDrawDate, horarioCorteLocal);
+    if(!validContestPair(payload.numero,payload.numeroConcursoProximo,currentDrawDate,nextDrawDate))
+      throw new ServiceUnavailableException('Sequência de concursos ou datas incoerente. Sincronização ignorada.');
+    const currentCutoffAt = importedCutoff(currentDrawDate, horarioCorteLocal);
+    const nextCutoffAt = importedCutoff(nextDrawDate, horarioCorteLocal);
     const numbers = this.parseDrawnNumbers(payload);
     const prizeTiers = payload.listaRateioPremio ?? [];
     const nextEstimatedPrize = payload.valorEstimadoProximoConcurso ?? payload.valorAcumuladoProximoConcurso ?? null;
@@ -268,7 +272,7 @@ export class LotteriesService {
       await adoptProvisionalContests(tx as unknown as FestaTx, modalidade, payload.numeroConcursoProximo!, nextDrawDate);
       const previous = await tx.concurso.findUnique({
         where: { modalidade_numeroConcurso: { modalidade: modalidade, numeroConcurso: payload.numero! } },
-        select: { especial: true, dataSorteio: true },
+        select: { especial: true, dataSorteio: true, cutoffAt:true, fonteSincronizacao:true },
       });
       const currentContest = await tx.concurso.upsert({
         where: { modalidade_numeroConcurso: { modalidade, numeroConcurso: payload.numero! } },
@@ -283,7 +287,7 @@ export class LotteriesService {
           fonteSincronizacao: source,
         },
         update: {
-          ...(preserveFestivalSchedule(previous, currentDrawDate) ? {} : { dataSorteio: currentDrawDate, cutoffAt: currentCutoffAt }),
+          ...(syncSchedule(previous,currentDrawDate,currentCutoffAt)),
           acumulado: Boolean(payload.acumulado),
           ...(numbers.length > 0 ? { status: 'apurado' } : {}),
           fonteSincronizacao: source,
@@ -301,8 +305,10 @@ export class LotteriesService {
       }
 
       // Concurso de festa com hora definida (ex.: 10:00): a CAIXA só informa o dia, então mantemos a hora e o corte já gravados.
-      const existingNext = await tx.concurso.findUnique({ where: { modalidade_numeroConcurso: { modalidade, numeroConcurso: payload.numeroConcursoProximo! } } });
-      const keepSpecialTime = preserveFestivalSchedule(existingNext, nextDrawDate);
+      const existingNext = await tx.concurso.findUnique({ where: { modalidade_numeroConcurso: { modalidade, numeroConcurso: payload.numeroConcursoProximo! } }, include: { resultado: { select: { id: true } } } });
+
+      // Uma resposta atrasada pode listar como próximo um concurso já apurado.
+      if (existingNext?.status === 'apurado' || existingNext?.resultado) return;
       await tx.concurso.upsert({
         where: { modalidade_numeroConcurso: { modalidade, numeroConcurso: payload.numeroConcursoProximo! } },
         create: {
@@ -316,7 +322,7 @@ export class LotteriesService {
           fonteSincronizacao: source,
         },
         update: {
-          ...(keepSpecialTime ? {} : { dataSorteio: nextDrawDate, cutoffAt: nextCutoffAt }),
+          ...(syncSchedule(existingNext,nextDrawDate,nextCutoffAt)),
           valorEstimadoPremio: nextEstimatedPrize,
           acumulado: Boolean(payload.acumulado),
           fonteSincronizacao: source,
@@ -403,7 +409,8 @@ export class LotteriesService {
     const drawDate = new Date(`${dto.dataSorteio}T${hora}:00-03:00`);
     if (Number.isNaN(drawDate.getTime()) || brazilDayKey(drawDate) !== dto.dataSorteio) throw new BadRequestException('Data do sorteio inválida.');
     if (drawDate.getTime() <= Date.now()) throw new BadRequestException('A data do sorteio deve ser futura.');
-    const cutoffAt = known ? festivalCutoff(drawDate, config.horarioCorteLocal) : calculateBrazilCutoff(drawDate, config.horarioCorteLocal);
+    const cutoffAt = known || hora==='00:00' ? festivalCutoff(drawDate, config.horarioCorteLocal) : importedCutoff(drawDate, config.horarioCorteLocal);
+    if(cutoffAt.getTime()<=Date.now())throw new BadRequestException('O prazo de venda já encerrou. Confira a data e a hora de Brasília.');
     await assertNumberNotDrawn(this.prisma, modalidade, dto.numeroConcurso);
     const exists = await this.prisma.concurso.findUnique({ where: { modalidade_numeroConcurso: { modalidade, numeroConcurso: dto.numeroConcurso } } });
     if (exists) {
@@ -469,6 +476,7 @@ export class LotteriesService {
     if (Number.isNaN(drawDate.getTime())) throw new BadRequestException('Data do sorteio inválida.');
     if (brazilDayKey(drawDate) !== dto.dataSorteio) throw new BadRequestException('Data do sorteio inválida.');
     if (drawDate.getTime() <= Date.now()) throw new BadRequestException('A data do sorteio deve ser futura.');
+    if(festivalCutoff(drawDate,config.horarioCorteLocal).getTime()<=Date.now())throw new BadRequestException('O prazo de venda deste sorteio já encerrou.');
     const defined = dto.numeroConcurso !== undefined;
     if (defined) await assertNumberNotDrawn(this.prisma, modalidade, dto.numeroConcurso!);
     const numero = defined ? dto.numeroConcurso! : provisionalContestNumber(drawDate);
@@ -535,7 +543,7 @@ export class LotteriesService {
       modalidade: contest.modalidade,
       numeroConcurso: contest.numeroConcurso,
       dataSorteio: contest.dataSorteio,
-      cutoffAt: contest.cutoffAt,
+      cutoffAt: contestCutoff(contest),
       valorEstimadoPremio: contest.valorEstimadoPremio,
       acumulado: contest.acumulado,
       especial: contest.especial ?? null,

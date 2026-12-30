@@ -42,17 +42,22 @@ const modalityLimits: Record<string, { max: number; min: number }> = {
 function dateOnly(value: unknown) {
   if (!value) return '—';
   const date = new Date(String(value));
-  return Number.isNaN(date.getTime()) ? '—' : date.toLocaleDateString('pt-BR');
+  return Number.isNaN(date.getTime()) ? '—' : date.toLocaleDateString('pt-BR',{timeZone:'America/Sao_Paulo'});
+}
+
+function unknownDrawTime(value: unknown) {
+  const date = new Date(String(value));
+  return Number.isFinite(date.getTime()) && date.toLocaleTimeString('en-GB', { timeZone: 'America/Sao_Paulo', hourCycle: 'h23' }) === '00:00:00';
 }
 
 /** Dia e hora (Brasília) do sorteio, ex.: 01/01/2027 às 10:00. */
-function dateAndTime(value: unknown) {
+function dateAndTime(value: unknown, draw=true) {
   if (!value) return '—';
   const date = new Date(String(value));
   if (Number.isNaN(date.getTime())) return '—';
   const day = date.toLocaleDateString('pt-BR', { timeZone: 'America/Sao_Paulo' });
   const time = date.toLocaleTimeString('pt-BR', { timeZone: 'America/Sao_Paulo', hour: '2-digit', minute: '2-digit' });
-  return `${day} às ${time}`;
+  return draw && unknownDrawTime(value) ? day+' · hora a confirmar' : `${day} às ${time}`;
 }
 
 /** Regras de venda do bolão salvo. A lista do admin devolve o registro bruto (regrasVenda é o texto); a API pública devolve um objeto. */
@@ -509,9 +514,8 @@ export function PoolWizard({ contests, groupId, groups = [], role = 'admin', edi
     setSaving(true);
     try {
       const salesRules = {
-        // A janela de venda é automática: abre quando o bolão é criado e fecha no prazo do concurso (dia e horário do sorteio).
-        vendaInicioEm: null,
-        vendaFimEm: null,
+        // Em edição a ausência destes campos preserva a janela definida para o bolão.
+        ...(!editing ? {vendaInicioEm:null,vendaFimEm:null} : {}),
         maxCotasPorPessoa: maxPerPerson.trim() ? Number(maxPerPerson) : null,
         regrasVenda: saleText.trim() || null,
         ...(role === 'admin' && (presale || salesRulesOf(editPool).antecipada) ? { vendaAntecipada: presale } : {}),
@@ -562,9 +566,11 @@ export function PoolWizard({ contests, groupId, groups = [], role = 'admin', edi
     <div className="admin-form-grid admin-form-grid-three">
       {role === 'affiliate' && <label className="admin-field"><span>Grupo próprio</span><select value={selectedGroupId} disabled={editing} onChange={(event) => setSelectedGroupId(event.target.value)}><option value="">Selecione</option>{groups.map((group) => <option value={group.id} key={group.id}>{group.nome}</option>)}</select></label>}
       <label className="admin-field"><span>Modalidade</span><select value={modality} disabled={editing} onChange={(event) => { setSpecialValue(''); setModality(event.target.value); setContestId(''); }}><option value="megasena">Mega-Sena</option><option value="lotofacil">Lotofácil</option><option value="quina">Quina</option><option value="lotomania">Lotomania</option><option value="duplasena">Dupla Sena</option><option value="timemania">Timemania</option><option value="diadesorte">Dia de Sorte</option><option value="supersete">Super Sete</option><option value="loteca">Loteca</option></select></label>
-      {selectedContest?.cutoffAt && Date.parse(String(selectedContest.cutoffAt)) >= Date.parse(String(selectedContest.dataSorteio)) &&
+      {editing&&editPool&&(salesRulesOf(editPool).inicioEm||salesRulesOf(editPool).fimEm)&&
+        <p role="status">Janela de venda preservada (Brasília) · Início {dateAndTime(salesRulesOf(editPool).inicioEm,false)} · Fim {dateAndTime(salesRulesOf(editPool).fimEm,false)}. Vale sempre o prazo mais cedo.</p>}
+      {selectedContest?.cutoffAt && !unknownDrawTime(selectedContest.dataSorteio) && Date.parse(String(selectedContest.cutoffAt)) >= Date.parse(String(selectedContest.dataSorteio)) &&
         <p role="alert" className="form-error">Confira os horários antes de publicar. O limite de venda informado coincide com o sorteio ou vem depois dele.</p>}
-      <label className="admin-field admin-field-wide"><span>Concurso aberto</span><select value={contestId} disabled={editing} onChange={(event) => setContestId(event.target.value)}><option value="">Selecione</option>{editing && editPool?.concurso && contestId && !availableContests.some((contest) => contest.id === contestId) && <option value={contestId}>{editPool.concurso.nomeEspecial ? `${editPool.concurso.nomeEspecial} · ` : ''}{concursoNo(editPool.concurso.numeroConcurso) === 'a definir' ? 'número a definir' : `#${editPool.concurso.numeroConcurso}`} · {dateOnly(editPool.concurso.dataSorteio)}</option>}{availableContests.map((contest) => <option value={contest.id} key={contest.id}>{contest.nomeEspecial ? `${contest.nomeEspecial} · ` : ''}{concursoNo(contest.numeroConcurso) === 'a definir' ? 'número a definir' : `#${contest.numeroConcurso}`} · {dateAndTime(contest.dataSorteio)}{contest.fonteSincronizacao === 'projetado' || contest.previsto ? ' (data prevista)' : ''} · prêmio {contest.valorEstimadoPremio ? money(contest.valorEstimadoPremio) : 'a definir'}</option>)}</select>{!selectedContest && <small>Nenhum concurso disponível para esta modalidade. Cadastre um concurso manualmente ou crie uma data comemorativa logo abaixo.</small>}{selectedContest && <small>Sorteio em {dateAndTime(selectedContest.dataSorteio)}{selectedContest.cutoffAt ? ` · vendas até ${dateAndTime(selectedContest.cutoffAt)}` : ''}{selectedContest.fonteSincronizacao === 'projetado' || selectedContest.previsto ? ' · data prevista, ajusta sozinha quando a CAIXA publicar' : ''}</small>}</label>
+      <label className="admin-field admin-field-wide"><span>Concurso aberto</span><select value={contestId} disabled={editing} onChange={(event) => setContestId(event.target.value)}><option value="">Selecione</option>{editing && editPool?.concurso && contestId && !availableContests.some((contest) => contest.id === contestId) && <option value={contestId}>{editPool.concurso.nomeEspecial ? `${editPool.concurso.nomeEspecial} · ` : ''}{concursoNo(editPool.concurso.numeroConcurso) === 'a definir' ? 'número a definir' : `#${editPool.concurso.numeroConcurso}`} · {dateOnly(editPool.concurso.dataSorteio)}</option>}{availableContests.map((contest) => <option value={contest.id} key={contest.id}>{contest.nomeEspecial ? `${contest.nomeEspecial} · ` : ''}{concursoNo(contest.numeroConcurso) === 'a definir' ? 'número a definir' : `#${contest.numeroConcurso}`} · {dateAndTime(contest.dataSorteio)}{contest.fonteSincronizacao === 'projetado' || contest.previsto ? ' (data prevista)' : ''} · prêmio {contest.valorEstimadoPremio ? money(contest.valorEstimadoPremio) : 'a definir'}</option>)}</select>{!selectedContest && <small>Nenhum concurso disponível para esta modalidade. Cadastre um concurso manualmente ou crie uma data comemorativa logo abaixo.</small>}{selectedContest && <small>Horários de Brasília · Sorteio em {dateAndTime(selectedContest.dataSorteio)}{selectedContest.cutoffAt ? ` · vendas até ${dateAndTime(selectedContest.cutoffAt,false)}` : ''}{selectedContest.fonteSincronizacao === 'projetado' || selectedContest.previsto ? ' · previsão sujeita a confirmação oficial' : ''}</small>}</label>
       {!editing && (modality === 'timemania' || modality === 'diadesorte') && <label className="admin-field admin-field-wide"><span>{modality === 'timemania' ? 'Time do Coração dos jogos' : 'Mês de Sorte dos jogos'}</span>{modality === 'timemania'
         ? <input value={specialValue} maxLength={60} onChange={(event) => setSpecialValue(event.target.value)} placeholder="Ex.: Vasco da Gama/RJ" />
         : <select value={specialValue} onChange={(event) => setSpecialValue(event.target.value)}><option value="">Escolha o mês</option>{['Janeiro', 'Fevereiro', 'Março', 'Abril', 'Maio', 'Junho', 'Julho', 'Agosto', 'Setembro', 'Outubro', 'Novembro', 'Dezembro'].map((name, index) => <option key={name} value={index + 1}>{name}</option>)}</select>}

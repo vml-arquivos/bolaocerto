@@ -130,7 +130,8 @@ export async function ensureUpcomingContests(db: UpcomingDb, calculateCutoff: (d
       cursor = day;
       numeroConcurso += 1;
       const drawDate = new Date(`${day}T${HORA_SORTEIO}:00-03:00`);
-      const cutoffAt = calculateCutoff(drawDate, config.horarioCorteLocal);
+      const configured = calculateCutoff(drawDate, config.horarioCorteLocal);
+      const cutoffAt = configured<drawDate ? configured : new Date(drawDate.getTime()-3600000);
       // Data que já não dá tempo de vender: não inventa concurso a partir de um histórico defasado.
       if (cutoffAt.getTime() <= now.getTime()) break;
       const exists = await db.concurso.findFirst({ where: { modalidade, numeroConcurso } });
@@ -181,7 +182,8 @@ export async function projectUpcomingUntil(db: UpcomingDb, calculateCutoff: (dra
       cursor = day;
       numeroConcurso += 1;
       const drawDate = new Date(`${day}T${HORA_SORTEIO}:00-03:00`);
-      const cutoffAt = calculateCutoff(drawDate, config.horarioCorteLocal);
+      const configured = calculateCutoff(drawDate, config.horarioCorteLocal);
+      const cutoffAt = configured<drawDate ? configured : new Date(drawDate.getTime()-3600000);
       if (cutoffAt.getTime() <= now.getTime()) continue;
       out.push({ modalidade, numeroConcurso, dataSorteio: drawDate, cutoffAt });
     }

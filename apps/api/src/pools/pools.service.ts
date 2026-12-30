@@ -1,3 +1,4 @@
+import { contestCutoff } from './deadline';
 import { assertAffiliatePoolLimits } from '../affiliate-rules/affiliate-rules';
 import { hasSaleProof } from '../attachments/proof';
 import { StorageService } from '../attachments/storage.service';
@@ -32,7 +33,7 @@ export class PoolsService {
       include: { concurso: true, grupo: true, jogos: { orderBy: { ordem: 'asc' } } },
       orderBy: [{ concurso: { cutoffAt: 'asc' } }, { criadoEm: 'desc' }], take: 100,
     });
-    return pools.filter(p => p.cotasIlimitadas || (p.totalCotas !== null && p.cotasVendidas < p.totalCotas)).map(p => this.toPublic(p));
+    return pools.filter(p => (!p.vendaFimEm||p.vendaFimEm>new Date()) && contestCutoff(p.concurso)>new Date() && (p.cotasIlimitadas || (p.totalCotas !== null && p.cotasVendidas < p.totalCotas))).map(p => this.toPublic(p));
   }
 
   async listHistory() {
@@ -109,7 +110,7 @@ export class PoolsService {
     if (affiliate) await this.assertAffiliateContract(user.id, affiliate.comissaoPadraoPct.toFixed(2));
     const contest = await this.prisma.concurso.findUnique({ where: { id: dto.concursoId }, include: { config: true } });
     if (!contest) throw new NotFoundException('Concurso não encontrado.');
-    if (contest.cutoffAt <= new Date()) throw new ConflictException('O concurso já passou do cutoff.');
+    if (contestCutoff(contest) <= new Date()) throw new ConflictException('O concurso já passou do cutoff.');
     const free = dto.precoLivre === true;
     const pendingNumbers = dto.numerosADefinir === true;
     // Modos de preço (total, por cota, manual) para quem não usa o valor livre do administrador, como o afiliado.
@@ -204,7 +205,7 @@ export class PoolsService {
     if (quote && dto.modeloOperacional === 'loterica_parceira' && new Set(quote.jogos.map(g => g.quantidadeDezenas)).size > 1) throw new ConflictException('Recibo de bolão Caixa exige jogos com a mesma quantidade de números. Separe os recibos.');
     const games = pendingNumbers ? [] : quote?.jogos ?? freeGames ?? this.normalizeGames(dto.jogos, dto.numerosApostados);
     if (dto.vendaAntecipada && user.papel !== 'admin') throw new ForbiddenException('Somente o administrador pode abrir pré-venda.');
-    const rules = parseSalesRules(dto, { cutoffAt: contest.cutoffAt, totalCotas: dto.cotasIlimitadas ? null : dto.totalCotas ?? null });
+    const rules = parseSalesRules(dto, { cutoffAt: contestCutoff(contest), totalCotas: dto.cotasIlimitadas ? null : dto.totalCotas ?? null });
     // Nível do afiliado (Bronze, Prata, Ouro, Diamante) ou limite manual autorizado: máximo de cotas e valor máximo da cota.
     if (affiliate) await assertAffiliatePoolLimits(this.prisma, affiliate.id, { totalCotas: dto.cotasIlimitadas ? null : dto.totalCotas ?? null, valorCota: freePricing ? freePricing.quotaCents / 100 : quote ? quote.quotaCents / 100 : dto.valorCota });
     const pool = await this.prisma.$transaction(async (tx) => {
@@ -265,13 +266,13 @@ export class PoolsService {
       if (user.papel !== 'admin') throw new ForbiddenException('Somente o administrador pode ligar ou desligar a pré-venda.');
       if (hasPaid) throw new ConflictException('A pré-venda não pode mudar depois que houver reservas ou compras.');
     }
-    const rules = parseSalesRules(dto, { cutoffAt: pool.concurso.cutoffAt, totalCotas: nextTotal ?? null, current: pool });
+    const rules = parseSalesRules(dto, { cutoffAt: contestCutoff(pool.concurso), totalCotas: nextTotal ?? null, current: pool });
     const games = dto.jogos !== undefined || dto.numerosApostados !== undefined ? this.normalizeGames(dto.jogos, dto.numerosApostados ?? pool.numerosApostados) : null;
     const before = pool as unknown as Prisma.InputJsonValue;
     await this.prisma.$transaction(async (tx) => {
       await tx.$queryRaw`SELECT id FROM boloes WHERE id = ${id}::uuid FOR UPDATE`;
       const current = await tx.bolao.findUniqueOrThrow({ where: { id }, include: { concurso: true } });
-      if (!editableStatuses.includes(current.status) || current.concurso.cutoffAt <= new Date()) throw new ConflictException('Bolão fechado para alterações.');
+      if (!editableStatuses.includes(current.status) || contestCutoff(current.concurso) <= new Date()) throw new ConflictException('Bolão fechado para alterações.');
       if (sensitiveChanged && await tx.anexo.count({ where: { bolaoId: id, removidoEm: null, tipo: { in: ['comprovante_aposta', 'jogos_registrados'] } } })) throw new ConflictException('Este lote já possui comprovante de aposta. Crie um novo lote para outros jogos ou valores.');
       if (sensitiveChanged && await tx.cota.count({ where: { bolaoId: id, status: { notIn: [StatusCota.cancelada, StatusCota.estornada] } } })) throw new ConflictException('Há reservas ou compras; valores e jogos estão bloqueados.');
       const updated = await tx.bolao.update({ where: { id }, data: {
@@ -300,11 +301,11 @@ export class PoolsService {
     if (!pool) throw new NotFoundException('Bolão não encontrado.');
     await this.assertCanManagePool(pool, user);
     if (pool.status !== StatusBolao.rascunho) throw new ConflictException('Somente bolões em rascunho podem ser publicados.');
-    if (pool.concurso.cutoffAt <= new Date()) throw new ConflictException('O concurso já passou do cutoff.');
+    if (contestCutoff(pool.concurso) <= new Date()) throw new ConflictException('O concurso já passou do cutoff.');
     const updated = await this.prisma.$transaction(async (tx) => {
       await tx.$queryRaw`SELECT id FROM boloes WHERE id = ${id}::uuid FOR UPDATE`;
       const current = await tx.bolao.findUniqueOrThrow({ where: { id }, include: { concurso: { include: { resultado: true } } } });
-      if (current.status !== 'rascunho' || current.concurso.status !== 'aberto' || current.concurso.resultado || current.concurso.cutoffAt <= new Date()) throw new ConflictException('Bolão ou concurso indisponível para publicação.');
+      if (current.status !== 'rascunho' || current.concurso.status !== 'aberto' || current.concurso.resultado || contestCutoff(current.concurso) <= new Date()) throw new ConflictException('Bolão ou concurso indisponível para publicação.');
       if (current.comprovanteAntesVenda && !await hasSaleProof(tx, id)) throw new ConflictException('Envie o comprovante oficial visível aos participantes antes de publicar.');
       // Bolão de afiliado: o afiliado só PEDE a publicação; quem abre a venda é o admin.
       if (user.papel === 'afiliado') {
@@ -358,7 +359,7 @@ export class PoolsService {
     if (!pool) throw new NotFoundException('Bolão não encontrado.');
     if (pool.tipoOrganizador !== 'afiliado') throw new ConflictException('Este bolão já é da BL. A oferta em grupo oficial vale para bolões de afiliados.');
     if (pool.status !== StatusBolao.aberto) throw new ConflictException('Só dá para oferecer cotas de bolão aberto para venda.');
-    if (pool.concurso.cutoffAt <= new Date() || pool.concurso.status !== 'aberto') throw new ConflictException('O prazo de compra deste concurso já encerrou.');
+    if (contestCutoff(pool.concurso) <= new Date() || pool.concurso.status !== 'aberto') throw new ConflictException('O prazo de compra deste concurso já encerrou.');
     if (!pool.cotasIlimitadas && (pool.totalCotas ?? 0) - pool.cotasVendidas <= 0) throw new ConflictException('Este bolão não tem cotas livres.');
     const group = await this.prisma.grupo.findUnique({ where: { id: grupoId }, select: { id: true, nome: true, tipo: true } });
     if (!group) throw new NotFoundException('Grupo não encontrado.');
@@ -407,7 +408,7 @@ export class PoolsService {
       const current = await tx.bolao.findUnique({ where: { id }, include: { concurso: { include: { resultado: { select: { id: true } } } } } });
       if (!current) throw new NotFoundException('Bolão não encontrado.');
       if (current.status !== StatusBolao.fechado) throw new ConflictException('Só dá para reabrir a venda de um bolão fechado.');
-      if (current.concurso.resultado || current.concurso.cutoffAt.getTime() <= Date.now() || current.concurso.status !== 'aberto') throw new ConflictException('O concurso deste bolão já passou do horário limite. Para vender de novo, use "Trocar concurso" ou transfira os cotistas para outro bolão.');
+      if (current.concurso.resultado || contestCutoff(current.concurso).getTime() <= Date.now() || current.concurso.status !== 'aberto') throw new ConflictException('O concurso deste bolão já passou do horário limite. Para vender de novo, use "Trocar concurso" ou transfira os cotistas para outro bolão.');
       const result = await tx.bolao.update({ where: { id }, data: { status: StatusBolao.aberto, editadoPor: user.id, editadoEm: new Date() } });
       await this.audit.record(tx, { entidade: 'bolao', entidadeId: id, evento: 'bolao.reaberto', atorId: user.id, payloadAntes: { status: current.status }, payloadDepois: { status: result.status } });
       return result;
@@ -420,7 +421,7 @@ export class PoolsService {
     if (!pool) throw new NotFoundException('Bolão não encontrado.');
     await this.assertCanManagePool(pool, user);
     if (pool.cotasIlimitadas) throw new ConflictException('Este bolão legado possui cotas ilimitadas. Crie um novo lote com quantidade finita.');
-    if (pool.concurso.cutoffAt <= new Date() || pool.concurso.status !== 'aberto' || pool.concurso.resultado) throw new ConflictException('O concurso encerrou. Crie um bolão para o próximo concurso.');
+    if (contestCutoff(pool.concurso) <= new Date() || pool.concurso.status !== 'aberto' || pool.concurso.resultado) throw new ConflictException('O concurso encerrou. Crie um bolão para o próximo concurso.');
     if (user.papel === 'afiliado') {
       const affiliate = await this.prisma.afiliado.findUnique({ where: { usuarioId: user.id }, select: { id: true } });
       if (affiliate) await assertAffiliatePoolLimits(this.prisma, affiliate.id, { totalCotas: pool.totalCotas, valorCota: Number(pool.valorCota) });
@@ -445,7 +446,7 @@ export class PoolsService {
     await this.assertCanManagePool(pool, user);
     if (pool.jogos.length > 0 || pool.numerosApostados.length > 0) throw new ConflictException('Os números deste bolão já foram definidos e não mudam depois de abertos à venda.');
     if (!(['rascunho', 'aberto', 'fechado'] as StatusBolao[]).includes(pool.status)) throw new ConflictException('Bolão não aceita mais a definição de números neste estado.');
-    if (pool.concurso.cutoffAt <= new Date() || pool.concurso.resultado) throw new ConflictException('O concurso já fechou; não dá mais para definir os números.');
+    if (contestCutoff(pool.concurso) <= new Date() || pool.concurso.resultado) throw new ConflictException('O concurso já fechou; não dá mais para definir os números.');
     const games = this.normalizeGames(dto.jogos, []);
     const rule = getLotteryRule(pool.concurso.modalidade);
     if (rule) for (const game of games) { const check = validateGame(rule, game.numeros); if (!check.ok) throw new ConflictException(`Jogo ${game.ordem}: ${check.errors.join(' ')}`); }
@@ -470,7 +471,7 @@ export class PoolsService {
       await tx.$queryRaw`SELECT id FROM boloes WHERE id = ${id}::uuid FOR UPDATE`;
       const current = await tx.bolao.findUniqueOrThrow({ where: { id }, include: { concurso: true } });
       if (current.numerosApostados.length > 0 || await tx.jogoBolao.count({ where: { bolaoId: id } })) throw new ConflictException('Os números já foram definidos.');
-      if (current.concurso.cutoffAt <= new Date()) throw new ConflictException('O concurso já fechou; não dá mais para definir os números.');
+      if (contestCutoff(current.concurso) <= new Date()) throw new ConflictException('O concurso já fechou; não dá mais para definir os números.');
       await tx.jogoBolao.createMany({ data: games.map((game, index) => ({ bolaoId: id, ordem: game.ordem, numeros: game.numeros, quantidadeDezenas: game.quantidadeDezenas, custo: new Prisma.Decimal(costs[index] ?? 0), ...this.selectionData(dto.jogos, game.ordem), status: 'ativo' })) });
       await tx.bolao.update({ where: { id }, data: { numerosApostados: games[0]!.numeros, editadoPor: user.id, editadoEm: new Date() } });
       await this.audit.record(tx, { entidade: 'bolao', entidadeId: id, evento: 'bolao.numeros_definidos', atorId: user.id, payloadDepois: { jogos: games.map((game) => game.numeros), custoRegistroCentavos: pricedTotal } as unknown as Prisma.InputJsonValue });
@@ -499,7 +500,7 @@ export class PoolsService {
       const target = await tx.concurso.findUnique({ where: { id: contestId }, include: { resultado: true } });
       if (!target || target.modalidade !== pool.concurso.modalidade) throw new ConflictException('Escolha um concurso aberto da mesma modalidade.');
       if (target.id === pool.concursoId) throw new ConflictException('O bolão já está neste concurso.');
-      if (target.status !== 'aberto' || target.resultado || target.cutoffAt <= new Date()) throw new ConflictException('O concurso escolhido não está mais aberto para apostas.');
+      if (target.status !== 'aberto' || target.resultado || contestCutoff(target) <= new Date()) throw new ConflictException('O concurso escolhido não está mais aberto para apostas.');
       // Cotas canceladas ou vencidas ficam no bolão (não contam como venda).
       const updated = await tx.bolao.update({ where: { id }, data: { concursoId: target.id, vendaInicioEm: null, vendaFimEm: null, ...(pool.status === 'fechado' ? { status: StatusBolao.rascunho } : {}), editadoPor: user.id, editadoEm: new Date() } });
       await this.audit.record(tx, { entidade: 'bolao', entidadeId: id, evento: 'bolao.concurso_trocado', atorId: user.id, payloadAntes: { concursoId: pool.concursoId, status: pool.status }, payloadDepois: { concursoId: target.id, status: updated.status } as unknown as Prisma.InputJsonValue });
@@ -676,7 +677,7 @@ export class PoolsService {
   private toPublic(pool: any) {
     const jogos = Array.isArray(pool.jogos) ? pool.jogos.map((game: any) => ({ id: game.id, ordem: game.ordem, numeros: game.numeros, quantidadeDezenas: game.quantidadeDezenas, custo: Number(game.custo ?? 0).toFixed(2), status: game.status })) : [];
     const custoJogos = jogos.reduce((sum: number, game: { custo: string }) => sum + Number(game.custo), 0);
-    const window = effectiveSaleWindow(pool, pool.concurso?.cutoffAt ?? null);
+    const window = effectiveSaleWindow(pool, pool.concurso?contestCutoff(pool.concurso):null);
     const receitaPrevista = pool.cotasIlimitadas || pool.totalCotas === null ? null : Number(pool.valorCota) * pool.totalCotas;
     const taxaPrevista = receitaPrevista === null ? null : pool.precificacao ? Number(pool.precificacao.adminTotalCents) / 100 : receitaPrevista - receitaPrevista / (1 + Number(pool.taxaAdministracaoPct) / 100);
     return {
@@ -734,7 +735,7 @@ export class PoolsService {
         modalidade: pool.concurso.modalidade,
         numeroConcurso: pool.concurso.numeroConcurso,
         dataSorteio: pool.concurso.dataSorteio,
-        cutoffAt: pool.concurso.cutoffAt,
+        cutoffAt: contestCutoff(pool.concurso),
         valorEstimadoPremio: pool.concurso.valorEstimadoPremio?.toFixed(2) ?? null,
         acumulado: pool.concurso.acumulado,
         especial: pool.concurso.especial ?? null,

@@ -13,7 +13,7 @@ function drawWhen(value: unknown) {
   const date = new Date(String(value));
   if (Number.isNaN(date.getTime())) return dateOnly(value);
   const time = date.toLocaleTimeString('pt-BR', { timeZone: 'America/Sao_Paulo', hour: '2-digit', minute: '2-digit' });
-  return time === '00:00' ? dateOnly(value) : `${dateOnly(value)} às ${time}`;
+  return time === '00:00' ? dateOnly(value)+' · hora a confirmar' : `${dateOnly(value)} às ${time}`;
 }
 
 export function ContestsView({ ctx }: { ctx: AdminCtx }) {

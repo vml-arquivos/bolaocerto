@@ -1,7 +1,7 @@
 import { BadRequestException, ConflictException, ForbiddenException, Injectable } from '@nestjs/common';
 import { FESTAS_CALENDARIO, FESTAS_PRESETS, brazilDayKey } from '@bolaocerto/shared-types';
 import { Prisma } from '@prisma/client';
-import { IsBoolean, IsString, MaxLength } from 'class-validator';
+import { IsOptional, Matches, IsBoolean, IsString, MaxLength } from 'class-validator';
 import { PrismaService } from '../common/prisma.service';
 import { AuditService } from '../common/audit.service';
 import { AuthUser } from '../auth/auth.utils';
@@ -10,6 +10,7 @@ import { festivalCutoff } from './festival-guard';
 import { drawReview } from '../reports/draw-review';
 
 export class ApplyScheduleDto {
+  @IsOptional() @Matches(/^([01]\d|2[0-3]):[0-5]\d$/) hora?:string;
   @IsString() @MaxLength(1000) versao!: string;
   @IsString() @MaxLength(180) referencia!: string;
   @IsBoolean() conferido!: boolean;
@@ -43,7 +44,10 @@ export function reviewContest(c: Contest, now: Date) {
       proposta = { sorteio:draw.toISOString(), limite:cutoff.toISOString(), fonte:event.fonte };
     }
   }
-  return { id:c.id, modalidade:c.modalidade, numero:c.numeroDefinido ? c.numeroConcurso : null,
+  const permiteHora=uncertain && c.numeroDefinido && c.numeroConcurso>0 && c.status==='aberto' &&
+    !c.resultado && c.cutoffAt>now && brazilDayKey(c.cutoffAt)<=day &&
+    /^([01]\d|2[0-3]):[0-5]\d$/.test(c.config.horarioCorteLocal);
+  return { permiteHora,horaIncerta:uncertain||Boolean(midnight&&c.especial&&c.cutoffAt>=c.dataSorteio),id:c.id, modalidade:c.modalidade, numero:c.numeroDefinido ? c.numeroConcurso : null,
     nome:c.nomeEspecial, problema:problem, boloes:c._count.boloes, sorteio:c.dataSorteio.toISOString(),
     limite:c.cutoffAt.toISOString(), proposta };
 }
@@ -59,9 +63,17 @@ export class ContestIntegrity {
     return { items, analisados:rows.length, consultadoEm:now, podeAplicar:!actor.verComoPor && isSuperAdmin(actor) };
   }
 
-  private async preview(tx: Prisma.TransactionClient, id: string) {
+  private async preview(tx: Prisma.TransactionClient, id: string,hora?:string) {
     const row = await tx.concurso.findUnique({where:{id},select:fields});
     const item = row && reviewContest(row,new Date());
+    if(hora!==undefined){
+      if(!item?.permiteHora||!row||typeof hora!=='string'||!/^([01]\d|2[0-3]):[0-5]\d$/.test(hora)||hora==='00:00')
+        throw new ConflictException('Informe o horário confirmado em Brasília para um concurso elegível.');
+      const draw=new Date(brazilDayKey(row.dataSorteio)+'T'+hora+':00-03:00');
+      const cutoff=new Date(Math.min(row.cutoffAt.getTime(),festivalCutoff(draw,row.config.horarioCorteLocal).getTime()));
+      if(cutoff.getTime()<=Date.now()||cutoff>=draw)throw new ConflictException('O limite calculado já venceu. Confira a operação sem reabrir as vendas.');
+      item.proposta={sorteio:draw.toISOString(),limite:cutoff.toISOString(),fonte:'Horário informado pelo superadmin'};
+    }
     if (!item?.proposta) throw new ConflictException('Proposta indisponível. Atualize o diagnóstico.');
     const limit = new Date(item.proposta.limite);
     const [reservas, vendas] = await Promise.all([
@@ -72,8 +84,8 @@ export class ContestIntegrity {
     return {...state,versao:JSON.stringify(state)};
   }
 
-  async inspect(id: string) {
-    return this.db.$transaction(tx=>this.preview(tx,id));
+  async inspect(id: string,hora?:string) {
+    return this.db.$transaction(tx=>this.preview(tx,id,hora));
   }
 
   async apply(id: string, dto: ApplyScheduleDto, actor: AuthUser) {
@@ -83,7 +95,7 @@ export class ContestIntegrity {
       throw new BadRequestException('Confira a fonte oficial e informe a referência.');
     return this.db.$transaction(async tx=>{
       await tx.$queryRaw`SELECT id FROM concursos WHERE id = ${id}::uuid FOR UPDATE`;
-      const p = await this.preview(tx,id);
+      const p = await this.preview(tx,id,dto.hora);
       if (p.versao!==dto.versao || p.reservas || p.vendas || Date.parse(p.proposta.limite)<=Date.now())
         throw new ConflictException('Prévia alterada ou com pendências. Refaça a conferência.');
       await tx.concurso.update({where:{id},data:{

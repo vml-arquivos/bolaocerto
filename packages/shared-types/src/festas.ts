@@ -98,9 +98,9 @@ export function contestLabel(contest: { numeroConcurso: number; numeroDefinido?:
 export interface FestaTx {
   concurso: {
     findMany(args: { where: Record<string, unknown> }): Promise<Array<{ id: string; dataSorteio: Date; cutoffAt?: Date; especial: string | null; nomeEspecial: string | null }>>;
-    findUnique(args: { where: Record<string, unknown> }): Promise<{ id: string; especial: string | null } | null>;
+    findUnique(args: { where: Record<string, unknown>; include?: Record<string, unknown> }): Promise<{ id: string; especial: string | null; status?: string; resultado?: unknown; cutoffAt?: Date } | null>;
     update(args: { where: { id: string }; data: Record<string, unknown> }): Promise<unknown>;
-    delete(args: { where: { id: string } }): Promise<unknown>;
+    delete(args: { where: { id: string; resultado?: { is: null } } }): Promise<unknown>;
   };
   bolao: { updateMany(args: { where: Record<string, unknown>; data: Record<string, unknown> }): Promise<{ count: number }> };
 }
@@ -114,16 +114,17 @@ export interface FestaTx {
 export async function adoptProvisionalContests(tx: FestaTx, modalidade: string, realNumber: number, drawDate: Date): Promise<number> {
   if (!Number.isInteger(realNumber) || realNumber <= 0) return 0;
   const day = brazilDayKey(drawDate);
-  const candidates = (await tx.concurso.findMany({ where: { modalidade, numeroDefinido: false } })).filter((contest) => brazilDayKey(contest.dataSorteio) === day);
+  const candidates = (await tx.concurso.findMany({ where: { modalidade, numeroDefinido: false, resultado: { is: null }, status: { not: 'apurado' } } })).filter((contest) => brazilDayKey(contest.dataSorteio) === day);
   let adopted = 0;
   for (const provisional of candidates) {
-    const real = await tx.concurso.findUnique({ where: { modalidade_numeroConcurso: { modalidade, numeroConcurso: realNumber } } });
+    const real = await tx.concurso.findUnique({ where: { modalidade_numeroConcurso: { modalidade, numeroConcurso: realNumber } }, include: { resultado: { select: { id: true } } } });
+    if (real?.resultado || real?.status === 'apurado' || real?.status === 'fechado') continue;
     if (!real) {
       await tx.concurso.update({ where: { id: provisional.id }, data: { numeroConcurso: realNumber, numeroDefinido: true } });
     } else {
       await tx.bolao.updateMany({ where: { concursoId: provisional.id }, data: { concursoId: real.id } });
-      await tx.concurso.update({ where: { id: real.id }, data: { especial: real.especial ?? provisional.especial, nomeEspecial: provisional.nomeEspecial, numeroDefinido: true, dataSorteio: provisional.dataSorteio, ...(provisional.cutoffAt ? { cutoffAt: provisional.cutoffAt } : {}) } });
-      await tx.concurso.delete({ where: { id: provisional.id } });
+      await tx.concurso.update({ where: { id: real.id }, data: { especial: real.especial ?? provisional.especial, nomeEspecial: provisional.nomeEspecial, numeroDefinido: true, dataSorteio: provisional.dataSorteio, ...(provisional.cutoffAt ? { cutoffAt: real.cutoffAt && real.cutoffAt < provisional.cutoffAt ? real.cutoffAt : provisional.cutoffAt } : {}) } });
+      await tx.concurso.delete({ where: { id: provisional.id, resultado: { is: null } } });
     }
     adopted += 1;
   }

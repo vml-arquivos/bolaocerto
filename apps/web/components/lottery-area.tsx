@@ -31,6 +31,7 @@ const SITUATION: Record<Pool['situacao'], [string, string]> = {
 
 const two = (n: number) => String(n).padStart(2, '0');
 const when = (value?: string | null) => (value ? new Date(value).toLocaleString('pt-BR', { timeZone: 'America/Sao_Paulo', day: '2-digit', month: '2-digit', year: 'numeric', hour: '2-digit', minute: '2-digit' }) : '—');
+const drawWhen = (value?: string | null) => when(value).replace(/00:00$/, 'hora a confirmar');
 const money = (value: string | number) => Number(value).toLocaleString('pt-BR', { style: 'currency', currency: 'BRL' });
 const gamesText = (pool: Pool) => pool.jogos.map((game) => `Jogo ${game.ordem}: ${game.numeros.map(two).join(' ')}`).join('\n');
 
@@ -52,7 +53,7 @@ function printPool(pool: Pool, lottery: Me | null) {
   if (!win) return;
   const rows = pool.jogos.map((game) => `<tr><td>${game.ordem}</td><td style="font-family:monospace;font-size:16px;letter-spacing:1px">${game.numeros.map(two).join(' ')}</td><td>${game.dezenas}</td></tr>`).join('');
   const esc = (text: string) => text.replace(/[&<>"]/g, (c) => ({ '&': '&amp;', '<': '&lt;', '>': '&gt;', '"': '&quot;' }[c] as string));
-  win.document.write(`<!doctype html><html lang="pt-BR"><head><meta charset="utf-8"><title>${esc(pool.titulo)}</title><style>body{font-family:Arial,sans-serif;padding:24px;color:#111}table{border-collapse:collapse;width:100%}td,th{border:1px solid #999;padding:8px;text-align:left}h1{font-size:20px;margin:0 0 4px}p{margin:2px 0}</style></head><body><h1>${esc(pool.titulo)}</h1><p>${esc(lottery?.razaoSocial ?? '')}</p><p>Prazo para registrar: <strong>${esc(when(pool.prazo))}</strong> · Sorteio: ${esc(when(pool.dataSorteio))}</p><p>${pool.jogos.length} jogo(s) · cotas pagas: ${pool.cotasPagas}${pool.totalCotas ? ` de ${pool.totalCotas}` : ''}</p><br><table><thead><tr><th>Jogo</th><th>Números</th><th>Qtd.</th></tr></thead><tbody>${rows}</tbody></table></body></html>`);
+  win.document.write(`<!doctype html><html lang="pt-BR"><head><meta charset="utf-8"><title>${esc(pool.titulo)}</title><style>body{font-family:Arial,sans-serif;padding:24px;color:#111}table{border-collapse:collapse;width:100%}td,th{border:1px solid #999;padding:8px;text-align:left}h1{font-size:20px;margin:0 0 4px}p{margin:2px 0}</style></head><body><h1>${esc(pool.titulo)}</h1><p>${esc(lottery?.razaoSocial ?? '')}</p><p>Prazo para registrar: <strong>${esc(when(pool.prazo))}</strong> · Sorteio: ${esc(drawWhen(pool.dataSorteio))}</p><p>${pool.jogos.length} jogo(s) · cotas pagas: ${pool.cotasPagas}${pool.totalCotas ? ` de ${pool.totalCotas}` : ''}</p><br><table><thead><tr><th>Jogo</th><th>Números</th><th>Qtd.</th></tr></thead><tbody>${rows}</tbody></table></body></html>`);
   win.document.close();
   win.focus();
   win.print();
@@ -104,7 +105,7 @@ function PoolCard({ pool, lottery, onChanged, onTalk, notify }: { pool: Pool; lo
 
   return <article className={`lot-card${urgent ? ' is-urgent' : ''}`}>
     <header className="lot-card-head">
-      <div><h2>{pool.titulo}</h2><small>Sorteio {when(pool.dataSorteio)}</small></div>
+      <div><h2>{pool.titulo}</h2><small>Sorteio {drawWhen(pool.dataSorteio)}</small></div>
       <span className={chip}>{label}</span>
     </header>
     <div className="lot-facts">

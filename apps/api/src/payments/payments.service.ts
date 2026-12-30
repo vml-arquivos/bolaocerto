@@ -1,3 +1,4 @@
+import { insideSale, saleDeadline, paymentLimit } from '../pools/deadline';
 import { approvedDocument } from '../legal/documents';
 import { hasSaleProof } from '../attachments/proof';
 import { BadRequestException, ConflictException, ForbiddenException, Inject, Injectable, Logger, NotFoundException, Optional, ServiceUnavailableException } from '@nestjs/common';
@@ -135,6 +136,7 @@ export class PaymentsService {
     if (!share) throw new NotFoundException('Cota não encontrada.');
     if (share.compradorId !== user.id) throw new ConflictException('A cota não pertence ao usuário autenticado.');
     if (share.status !== StatusCota.reservada || (share.expiraReservaEm && share.expiraReservaEm <= new Date())) throw new ConflictException('A reserva não está mais disponível para pagamento.');
+    if(!insideSale(share.bolao))throw new ConflictException('Fora do período de venda deste bolão.');
     if (share.pagamento && (share.pagamento.status === StatusPagamento.pendente || share.pagamento.status === StatusPagamento.confirmado) && share.pagamento.pspTransactionId) {
       return this.toPublicPayment(share.pagamento);
     }
@@ -152,17 +154,21 @@ export class PaymentsService {
     let dueDate: string;
     let reservationUntil: Date | null = null;
     if (dto.metodo === 'boleto') {
-      const cutoff = share.bolao.concurso?.cutoffAt;
+      const cutoff = saleDeadline(share.bolao,share.bolao.concurso);
       const hoursToCutoff = cutoff ? (cutoff.getTime() - now.getTime()) / 3_600_000 : Number.POSITIVE_INFINITY;
       if (hoursToCutoff < this.boletoMinHoursToCutoff) {
         throw new BadRequestException('O boleto leva até 3 dias úteis para compensar e não é mais possível para este bolão. Pague com Pix.');
       }
       dueDate = addDaysToDate(brazilDate(now), this.boletoDueDays);
       reservationUntil = endOfBrazilDay(dueDate);
+      if(reservationUntil>=cutoff)throw new BadRequestException('O vencimento do boleto atingiria o limite de venda. Escolha Pix.');
     } else {
       dueDate = brazilDate(new Date(now.getTime() + this.reservationMinutes * 60_000));
     }
 
+    let expiresAt=reservationUntil??new Date(Math.min(now.getTime()+this.reservationMinutes*60000,
+      share.expiraReservaEm?.getTime()??Infinity,saleDeadline(share.bolao,share.bolao.concurso).getTime()));
+    if (!reservationUntil)dueDate=brazilDate(expiresAt);
     const base = {
       metodo: dto.metodo as MetodoPagamento,
       valorBruto: new Prisma.Decimal(amounts.gross),
@@ -179,7 +185,16 @@ export class PaymentsService {
     const payment = await this.prisma.$transaction(async tx => {
       await this.lockBolao(tx, share.bolaoId);
       const current = await tx.cota.findUniqueOrThrow({ where: { id: share.id }, include: { pagamento: true, bolao: { include: { concurso: { include: { resultado: true } } } } } });
-      if (current.status !== StatusCota.reservada || current.bolao.status !== StatusBolao.aberto || current.bolao.concurso.cutoffAt <= new Date() || current.bolao.concurso.status !== 'aberto' || current.bolao.concurso.resultado || (current.expiraReservaEm && current.expiraReservaEm <= new Date())) throw new ConflictException('Reserva indisponível.');
+      if (current.status !== StatusCota.reservada || current.bolao.status !== StatusBolao.aberto || !insideSale(current.bolao) || current.bolao.concurso.status !== 'aberto' || current.bolao.concurso.resultado || (current.expiraReservaEm && current.expiraReservaEm <= new Date())) throw new ConflictException('Reserva indisponível.');
+      const freshLimit=saleDeadline(current.bolao,current.bolao.concurso);
+      if(reservationUntil && (reservationUntil>=freshLimit || freshLimit.getTime()-Date.now()<this.boletoMinHoursToCutoff*3600000))
+        throw new ConflictException('O prazo para boleto mudou. Atualize a página.');
+      if(!reservationUntil){
+        expiresAt=new Date(Math.min(expiresAt.getTime(),freshLimit.getTime(),current.expiraReservaEm?.getTime()??Infinity));
+        if(expiresAt.getTime()<=Date.now())throw new ConflictException('O prazo para pagamento encerrou.');
+        dueDate=brazilDate(expiresAt);
+        base.vencimentoEm=expiresAt;
+      }
       if (current.pagamento?.pspTransactionId) throw new ConflictException('Já existe uma cobrança. Recarregue para consultá-la.');
       if (current.pagamento && (current.pagamento.status !== StatusPagamento.falhou || !['cora', 'mercadopago'].includes(provider.name))) throw new ConflictException('Cobrança em processamento ou resultado incerto. Aguarde a conciliação antes de tentar novamente.');
       return current.pagamento
@@ -189,7 +204,7 @@ export class PaymentsService {
 
     try {
       const created = await provider.createCharge({
-        expiresAt: reservationUntil ?? new Date(now.getTime() + this.reservationMinutes * 60_000),
+        expiresAt,
         returnPath: `/checkout/${share.id}`,
         externalReference: payment.id,
         method: dto.metodo,
@@ -227,9 +242,12 @@ export class PaymentsService {
 
   /** Retorna a cobrança ativa de uma cota do próprio usuário (reexibir Pix/boleto). */
   async getForShare(shareId: string, user: AuthUser) {
-    const payment = await this.prisma.pagamento.findFirst({ where: { cotaId: shareId, cota: { compradorId: user.id } }, include:{cota:{select:{status:true}}} });
+    const payment = await this.prisma.pagamento.findFirst({ where: { cotaId: shareId, cota: { compradorId: user.id } }, include:{cota:{select:{status:true,expiraReservaEm:true,bolao:{select:{
+      status:true,vendaInicioEm:true,vendaFimEm:true,concurso:{select:{status:true,cutoffAt:true,dataSorteio:true,fonteSincronizacao:true,especial:true,resultado:{select:{id:true}}}}
+    }}}}} });
     if (!payment) throw new NotFoundException('Esta cota ainda não possui cobrança.');
-    return {...this.toPublicPayment(payment),statusCota:payment.cota?.status};
+    return {...this.toPublicPayment(payment),statusCota:payment.cota?.status,
+      prazoReservaEm:payment.status==='pendente'?paymentLimit(payment.cota,payment.vencimentoEm):null};
   }
 
   /* ------------------------------------------------------------------ */
@@ -283,7 +301,7 @@ export class PaymentsService {
     const cota = await tx.cota.findUniqueOrThrow({ where: { id: payment.cotaId }, include: { bolao: { include: { concurso: { include: { resultado: true } }, jogos: { orderBy: { ordem: 'asc' } } } } } });
     let settled = false;
     let transitioned = false;
-    const beforeCutoff = cota.bolao.concurso.cutoffAt > new Date() && cota.bolao.concurso.status === 'aberto' && !cota.bolao.concurso.resultado;
+    const beforeCutoff = insideSale(cota.bolao) && cota.bolao.concurso.status === 'aberto' && !cota.bolao.concurso.resultado;
     if (cota.status === StatusCota.reservada && beforeCutoff && cota.bolao.status === StatusBolao.aberto) {
       await tx.cota.update({ where: { id: cota.id }, data: { status: StatusCota.paga, valorPago: payment.valorBruto, expiraReservaEm: null } });
       settled = true;
@@ -545,7 +563,7 @@ export class PaymentsService {
       const pool = await tx.bolao.findUnique({ where: { id: dto.bolaoId }, include: { concurso: { include: { resultado: true } } } });
       if (!pool) throw new NotFoundException('Bolão não encontrado.');
       if (pool.comprovanteAntesVenda && !await hasSaleProof(tx, pool.id)) throw new ConflictException('Envie o comprovante oficial antes da venda.');
-      if (pool.concurso.cutoffAt <= new Date() || pool.concurso.status !== 'aberto' || pool.concurso.resultado) throw new ConflictException('Prazo de compra encerrado.');
+      if (!insideSale(pool) || pool.concurso.status !== 'aberto' || pool.concurso.resultado) throw new ConflictException('Prazo de compra encerrado.');
       if (pool.status !== StatusBolao.aberto) throw new ConflictException('O bolão não está aberto para vendas.');
       if (!pool.cotasIlimitadas && (pool.totalCotas === null || pool.cotasVendidas + dto.quantidade > pool.totalCotas)) throw new ConflictException('Não há cotas suficientes disponíveis.');
       const share = await tx.cota.create({ data: { bolaoId: pool.id, compradorId: user.id, titularCpf: user.cpf, titularNome: user.nome, quantidade: dto.quantidade, status: StatusCota.reservada, expiraReservaEm: null, afiliadoReferenciaId: affiliate?.id ?? null, origemVenda: 'manual' } });

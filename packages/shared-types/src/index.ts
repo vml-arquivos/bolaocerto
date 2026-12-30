@@ -1,3 +1,4 @@
+import { brazilDayKey } from './festas';
 export const MODALIDADES_LOTERIA = [
   'megasena',
   'lotofacil',
@@ -246,3 +247,46 @@ export * from './lottery-stats';
 export * from './settlement';
 export * from './festas';
 export * from './upcoming';
+
+/** Horário civil de Brasília. A CAIXA também envia datas sem hora. */
+export function dateOnlyDraw(draw:Date):boolean {
+  return draw.getTime()===Date.parse(brazilDayKey(draw)+'T00:00:00-03:00');
+}
+
+/** Não estende o prazo configurado. Em conflito com uma hora conhecida, usa
+ * a mesma antecedência de uma hora já adotada para concursos especiais. */
+export function boundedCutoff(draw:Date, cutoff:Date, unknownTime=false):Date {
+  if(!Number.isFinite(draw.getTime())||!Number.isFinite(cutoff.getTime()))throw new Error('Agenda inválida.');
+  if(unknownTime){
+    // Um corte em outra data posterior é inseguro mesmo sem horário oficial.
+    return brazilDayKey(cutoff)>brazilDayKey(draw)?draw:cutoff;
+  }
+  return cutoff<draw?cutoff:new Date(draw.getTime()-3600000);
+}
+
+export function importedCutoff(draw:Date,localTime:string){
+  return boundedCutoff(draw,calculateBrazilCutoff(draw,localTime),dateOnlyDraw(draw));
+}
+
+export function validContestPair(current:number,next:number,draw:Date,following:Date) {
+  return Number.isSafeInteger(current)&&current>0&&Number.isSafeInteger(next)&&next>current&&
+    Number.isFinite(draw.getTime())&&Number.isFinite(following.getTime())&&following>draw&&
+    (brazilDayKey(draw)!==brazilDayKey(following)||(!dateOnlyDraw(draw)&&!dateOnlyDraw(following)));
+}
+
+type StoredSchedule={especial:string|null;dataSorteio:Date;cutoffAt?:Date;fonteSincronizacao?:string|null};
+/** Uma resposta com apenas o dia não substitui um horário validado por meia-noite.
+ * Uma previsão não constitui confirmação. Na mesma data não prorrogamos o corte. */
+export function syncSchedule(previous:StoredSchedule|null, incoming:Date, cutoff:Date){
+  if(!previous?.dataSorteio||brazilDayKey(previous.dataSorteio)!==brazilDayKey(incoming))
+    return {dataSorteio:incoming,cutoffAt:cutoff};
+  const old=previous.cutoffAt;
+  const keep=previous.fonteSincronizacao!=='projetado'&&!dateOnlyDraw(previous.dataSorteio)&&
+    (dateOnlyDraw(incoming)||Boolean(previous.especial));
+  if(keep&&!old)return {};
+  if(keep&&old&&old<previous.dataSorteio&&old<=cutoff&&
+    (dateOnlyDraw(incoming)||incoming>=previous.dataSorteio))return {};
+  const date=keep&&(dateOnlyDraw(incoming)||incoming>=previous.dataSorteio)?previous.dataSorteio:incoming;
+  const earliest=old&&old<cutoff?old:cutoff;
+  return {dataSorteio:date,cutoffAt:boundedCutoff(date,earliest,dateOnlyDraw(date))};
+}

@@ -10,7 +10,7 @@ import {
   fetchCaixaContest,
   MODALIDADES_LOTERIA,
   parseCaixaDate,
-  preserveFestivalSchedule,
+  syncSchedule, validContestPair, importedCutoff,
   resolveCaixaTimeout,
   adoptProvisionalContests,
   ensureUpcomingContests,
@@ -65,8 +65,9 @@ async function syncOnce(): Promise<void> {
       const currentDrawDate = parseCaixaDate(payload.dataApuracao);
       const nextDrawDate = parseCaixaDate(payload.dataProximoConcurso);
       if (!currentDrawDate || !nextDrawDate) throw new Error('Resposta com dataApuracao ou dataProximoConcurso inválida.');
-      const currentCutoffAt = calculateBrazilCutoff(currentDrawDate, config.horarioCorteLocal);
-      const nextCutoffAt = calculateBrazilCutoff(nextDrawDate, config.horarioCorteLocal);
+      if(!validContestPair(currentNumber,nextNumber,currentDrawDate,nextDrawDate))throw new Error('Sequência de concursos ou datas incoerente.');
+      const currentCutoffAt = importedCutoff(currentDrawDate, config.horarioCorteLocal);
+      const nextCutoffAt = importedCutoff(nextDrawDate, config.horarioCorteLocal);
       const numbers = parseDrawnNumbers(payload);
       const prizeTiers = payload.listaRateioPremio ?? [];
       const nextEstimatedPrize = payload.valorEstimadoProximoConcurso ?? payload.valorAcumuladoProximoConcurso ?? null;
@@ -78,7 +79,7 @@ async function syncOnce(): Promise<void> {
         await adoptProvisionalContests(tx as unknown as FestaTx, modality, nextNumber, nextDrawDate);
         const previous = await tx.concurso.findUnique({
         where: { modalidade_numeroConcurso: { modalidade: modality, numeroConcurso: currentNumber } },
-        select: { especial: true, dataSorteio: true },
+        select: { especial: true, dataSorteio: true, cutoffAt:true, fonteSincronizacao:true },
       });
         const currentContest = await tx.concurso.upsert({
           where: { modalidade_numeroConcurso: { modalidade: modality, numeroConcurso: currentNumber } },
@@ -93,7 +94,7 @@ async function syncOnce(): Promise<void> {
             fonteSincronizacao: source,
           },
           update: {
-            ...(preserveFestivalSchedule(previous, currentDrawDate) ? {} : { dataSorteio: currentDrawDate, cutoffAt: currentCutoffAt }),
+            ...(syncSchedule(previous,currentDrawDate,currentCutoffAt)),
             valorEstimadoPremio: null,
             acumulado: Boolean(payload.acumulado),
             ...(numbers.length > 0 ? { status: 'apurado' } : {}),
@@ -114,8 +115,10 @@ async function syncOnce(): Promise<void> {
 
         const existingNext = await tx.concurso.findUnique({
           where: { modalidade_numeroConcurso: { modalidade: modality, numeroConcurso: nextNumber } },
-          select: { especial: true, dataSorteio: true },
+          select: { status: true, resultado: { select: { id: true } }, especial: true, dataSorteio: true, cutoffAt:true, fonteSincronizacao:true },
         });
+        // Uma resposta atrasada pode listar como próximo um concurso já apurado.
+        if (existingNext?.status === 'apurado' || existingNext?.resultado) return;
         await tx.concurso.upsert({
           where: { modalidade_numeroConcurso: { modalidade: modality, numeroConcurso: nextNumber } },
           create: {
@@ -129,7 +132,7 @@ async function syncOnce(): Promise<void> {
             fonteSincronizacao: source,
           },
           update: {
-            ...(preserveFestivalSchedule(existingNext, nextDrawDate) ? {} : { dataSorteio: nextDrawDate, cutoffAt: nextCutoffAt }),
+            ...(syncSchedule(existingNext,nextDrawDate,nextCutoffAt)),
             valorEstimadoPremio: nextEstimatedPrize,
             acumulado: Boolean(payload.acumulado),
             fonteSincronizacao: source,

@@ -73,3 +73,21 @@ it('limita o módulo e impede ajuste por outros perfis ou durante visualização
     await expect(service.apply(base.id,{...confirm,versao:'x'},user)).rejects.toThrow(ForbiddenException);
   expect(tx.$queryRaw).not.toHaveBeenCalled();
 });
+
+it('simula e confirma hora civil sem prorrogar, bloqueando alteração após prévia',async()=>{
+  const {service,tx}=setup();
+  tx.concurso.findUnique.mockResolvedValue({...base,especial:null});
+  const state=await service.inspect(base.id,'10:00');
+  expect(state.proposta.limite).toBe('2027-01-01T12:00:00.000Z');
+  expect(tx.concurso.update).not.toHaveBeenCalled();
+  await expect(service.apply(base.id,{...confirm,hora:'11:00',versao:state.versao},actor)).rejects.toThrow(ConflictException);
+  await service.apply(base.id,{...confirm,hora:'10:00',versao:state.versao},actor);
+  expect(tx.concurso.update).toHaveBeenCalledTimes(1);
+});
+it('recusa hora indevida ou inválida e mantém prazo anterior',async()=>{
+  const {service,tx}=setup();
+  await expect(service.inspect(base.id,'17:00')).rejects.toThrow(ConflictException);
+  tx.concurso.findUnique.mockResolvedValue({...base,especial:null,cutoffAt:new Date('2027-01-01T11:00Z')});
+  for(const value of ['00:00','25:00','10:60','9:00'])await expect(service.inspect(base.id,value)).rejects.toThrow(ConflictException);
+  expect((await service.inspect(base.id,'22:00')).proposta.limite).toBe('2027-01-01T11:00:00.000Z');
+});

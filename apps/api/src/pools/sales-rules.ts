@@ -1,3 +1,4 @@
+import { parseCaixaDate } from '@bolaocerto/shared-types';
 import { ConflictException } from '@nestjs/common';
 
 export type SalesRulesInput = {
@@ -17,8 +18,9 @@ export type SalesRules = {
 function toDate(value: string | null | undefined, label: string): Date | null | undefined {
   if (value === undefined) return undefined;
   if (value === null || value === '') return null;
-  const date = new Date(value);
-  if (Number.isNaN(date.getTime())) throw new ConflictException(`${label} inválida.`);
+  const local=/^\d{4}-\d{2}-\d{2}T\d{2}:\d{2}(:\d{2}(\.\d{1,9})?)?$/.test(value);
+  const date=parseCaixaDate(local?value+'-03:00':value);
+  if (!date) throw new ConflictException(`${label} inválida.`);
   return date;
 }
 
@@ -39,6 +41,7 @@ export function parseSalesRules(input: SalesRulesInput, ctx: { cutoffAt: Date; t
   const nextFim = out.vendaFimEm !== undefined ? out.vendaFimEm : ctx.current?.vendaFimEm ?? null;
   if (nextFim && nextFim.getTime() > ctx.cutoffAt.getTime()) throw new ConflictException('O fim da venda não pode passar do prazo de compra do concurso.');
   if (nextInicio && nextFim && nextInicio.getTime() >= nextFim.getTime()) throw new ConflictException('O início da venda precisa ser antes do fim.');
+  if (nextInicio && nextInicio>=ctx.cutoffAt) throw new ConflictException('O início da venda precisa ser antes do prazo do concurso.');
   const nextMax = out.maxCotasPorPessoa !== undefined ? out.maxCotasPorPessoa : ctx.current?.maxCotasPorPessoa ?? null;
   if (nextMax !== null && nextMax !== undefined && ctx.totalCotas !== null && nextMax > ctx.totalCotas) throw new ConflictException('O limite por pessoa não pode ser maior que o total de cotas.');
   return out;

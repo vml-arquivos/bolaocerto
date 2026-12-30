@@ -135,7 +135,7 @@ export function UniversalSearch({ full, canSheet }: { full: boolean; canSheet: b
         <>
           <p role="status">
             {data.results.length
-              ? data.results.length + ' resultados exibidos'
+              ? data.results.length===1 ? '1 resultado exibido' : data.results.length + ' resultados exibidos'
               : 'Nenhum resultado. Revise o termo ou o identificador.'}{' '}
             Página {page}
           </p>

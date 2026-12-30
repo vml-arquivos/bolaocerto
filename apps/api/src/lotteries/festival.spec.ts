@@ -3,14 +3,19 @@ import { adoptProvisionalContests, brazilDayKey, contestLabel, FESTAS_PRESETS, p
 import { ConfigService } from '@nestjs/config';
 import { LotteriesService } from './lotteries.service';
 
-type Row = { id: string; modalidade: string; numeroConcurso: number; dataSorteio: Date; numeroDefinido: boolean; especial: string | null; nomeEspecial: string | null; valorEstimadoPremio?: number | null; status?: string };
+type Row = { id: string; modalidade: string; numeroConcurso: number; dataSorteio: Date; numeroDefinido: boolean; especial: string | null; nomeEspecial: string | null; valorEstimadoPremio?: number | null; status?: string; resultado?: {id:string} | null };
 type Pool = { id: string; concursoId: string };
 
 function makeDb(rows: Row[], pools: Pool[] = []) {
   const db = {
     rows, pools,
     concurso: {
-      findMany: jest.fn(async ({ where }: { where: Record<string, unknown> }) => rows.filter((r) => Object.entries(where).every(([k, v]) => (v && typeof v === 'object' && 'not' in (v as object)) ? (r as never)[k] !== null : (r as never)[k] === v))),
+      findMany: jest.fn(async ({ where }: { where: Record<string, unknown> }) => rows.filter((r) => Object.entries(where).every(([k, v]) => {
+        const field = r[k as keyof Row];
+        if (v && typeof v === 'object' && 'not' in v) return field !== v.not;
+        if (v && typeof v === 'object' && 'is' in v) return (field ?? null) === v.is;
+        return field === v;
+      }))),
       findUnique: jest.fn(async ({ where }: { where: Record<string, any> }) => where.id ? rows.find((r) => r.id === where.id) ?? null : rows.find((r) => r.modalidade === where.modalidade_numeroConcurso.modalidade && r.numeroConcurso === where.modalidade_numeroConcurso.numeroConcurso) ?? null),
       // Último número já sorteado: sorteio no passado, ou apurado sem ser festa.
       findFirst: jest.fn(async ({ where }: { where: { modalidade: string } }) => {
@@ -39,6 +44,14 @@ describe('concursos de festa', () => {
     expect(contestLabel({ numeroConcurso: 2980, numeroDefinido: true, nomeEspecial: 'Mega da Virada' })).toBe('Mega da Virada · concurso 2980');
     expect(contestLabel({ numeroConcurso: 2900 })).toBe('Concurso 2900');
     expect(FESTAS_PRESETS.find((p) => p.chave === 'mega-da-virada')?.modalidade).toBe('megasena');
+  });
+
+  it('não incorpora provisório com resultado e não move bolões para um oficial apurado', async () => {
+    const db = makeDb([provisional({resultado: {id:'r'}})]);
+    expect(await adoptProvisionalContests(db as never, 'megasena', 2980, virada)).toBe(0);
+    const frozen = makeDb([provisional(), provisional({id:'x',numeroConcurso:2980,numeroDefinido:true,status:'apurado'})], [{id:'b',concursoId:'p1'}]);
+    expect(await adoptProvisionalContests(frozen as never, 'megasena', 2980, virada)).toBe(0);
+    expect(frozen.pools[0]?.concursoId).toBe('p1');
   });
 
   it('o oficial da mesma data assume o provisório (sem duplicar) e os bolões continuam no mesmo concurso', async () => {
@@ -260,7 +273,7 @@ describe('festa com número de concurso já sorteado', () => {
   });
 
   it('informar depois o número da festa também recusa número já sorteado', async () => {
-    const db = makeDb([drawn(3010), provisional({ id: 'f1', dataSorteio: new Date('2027-01-01T10:00:00-03:00'), status: 'aberto' } as never)]);
+    const db = makeDb([drawn(3010), provisional({ id: 'f1', dataSorteio: new Date('2027-01-01T10:00:00-03:00'), cutoffAt:new Date('2027-01-01T09:00:00-03:00'), status: 'aberto' } as never)]);
     const service = new LotteriesService(db as never, { get: () => undefined } as never, undefined);
     await expect(service.updateFestival('f1', { numeroConcurso: 3010 } as never, 'a1')).rejects.toThrow(/já foi sorteado/);
     await expect(service.updateFestival('f1', { numeroConcurso: 3012 } as never, 'a1')).resolves.toMatchObject({ numeroConcurso: 3012 });
@@ -281,12 +294,22 @@ describe('festa que foi apurada por engano', () => {
     return { db, resultado };
   };
 
-  it('volta a ficar aberta, com número provisório, sem o resultado do sorteio antigo', async () => {
+  it('recupera festa sem resultado vinculado sem estender o prazo', async () => {
     const rows = [broken()];
     const { db, resultado } = dbWith(rows);
     expect(await healBrokenFestivals(db)).toBe(1);
-    expect(resultado.deleteMany).toHaveBeenCalledWith({ where: { concursoId: 'f1' } });
+    expect(resultado.deleteMany).not.toHaveBeenCalled();
+    expect(rows[0]?.cutoffAt).toEqual(new Date('2026-12-31T19:00:00-03:00'));
     expect(rows[0]).toMatchObject({ status: 'aberto', numeroConcurso: -20270101, numeroDefinido: false, valorEstimadoPremio: null, fonteSincronizacao: 'manual' });
+  });
+
+  it('preserva resultados vinculados e prazos vencidos', async () => {
+    const rows = [broken({ resultado: { id: 'r' } }), broken({ cutoffAt: new Date(0) })];
+    const { db, resultado } = dbWith(rows);
+    expect(await healBrokenFestivals(db)).toBe(0);
+    expect(resultado.deleteMany).not.toHaveBeenCalled();
+    expect(db.concurso.update).not.toHaveBeenCalled();
+    for (const row of rows) expect(row).toMatchObject({ status: 'apurado', numeroConcurso: 3011 });
   });
 
   it('com bolão, só reabre (número e bolões ficam como estão)', async () => {
