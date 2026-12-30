@@ -231,3 +231,8 @@
 .buy-coupon .coupon-ok { color: var(--success, #12805c); font-weight: 600; }
 .buy-coupon .coupon-error { color: var(--danger, #b42318); }
 .buy-total s { color: var(--text-muted, #6b7280); font-weight: 400; margin-right: 6px; font-size: .85em; }
+
+.pwa-update { max-height: calc(100dvh - 32px - env(safe-area-inset-top) - env(safe-area-inset-bottom)); overflow-y: auto; }
+.pwa-update > span, .pwa-update > strong { flex: 1 1 100%; line-height: 1.4; }
+.pwa-update .button { flex: 1 1 145px; min-width: 0; min-height: 46px; white-space: normal; }
+.pwa-update .button-ghost { background: transparent; color: var(--text-primary); border-color: var(--border-strong); }

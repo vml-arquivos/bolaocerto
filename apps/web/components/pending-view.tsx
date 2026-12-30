@@ -1,0 +1,240 @@
+'use client';
+import Link from 'next/link';
+import { useState, useEffect, useCallback, useRef } from 'react';
+import { api, dateTime, modalityNames, type Rec } from './admin-ui';
+import { useCanOpen } from './staff-gate';
+import { poolCode } from '../lib/pool-code';
+import { actions, classify } from '../lib/monitor';
+import { matchesSheet } from '../lib/pool-sheet';
+import css from './monitor.module.css';
+
+const guidance: Record<string, string> = {
+  divergencias: 'Compare o valor e a situação da cota com a confirmação do pagamento antes de dar baixa.',
+  fiscal: 'Confira a emissão e a resposta da prefeitura antes de tentar emitir novamente.',
+  vencidas: 'Verifique se houve pagamento antes de liberar qualquer reserva.',
+  jogos: 'Cadastre os jogos e confira as dezenas antes do envio à lotérica.',
+  registro: 'Confira o bilhete na lotérica e confirme o registro somente com evidência.',
+  prova: 'Anexe o comprovante de aposta e confira se os participantes podem visualizá-lo.',
+  horario: 'Valide data, hora e fuso do concurso. O limite precisa vir antes do sorteio.',
+};
+const levels = ['Urgente', 'Atenção', 'A fazer'];
+type Data = { atualizadoEm: string; items: Rec[] };
+
+export function PendingView() {
+  const can = useCanOpen();
+  const [data, setData] = useState<Data | null>(null);
+  const [busy, setBusy] = useState(true),
+    [error, setError] = useState('');
+  const [term, search] = useState(''),
+    [scope, setScope] = useState('todos'),
+    [category, setCategory] = useState(''),
+    [priority, setPriority] = useState(-1);
+  const [limit, show] = useState(20);
+  const seq = useRef(0);
+  const load = useCallback(async () => {
+    const n = ++seq.current;
+    setBusy(true);
+    try {
+      const result = await api<Data>('/api/v1/admin/pendencias', { cache: 'no-store' });
+      if (seq.current === n) {
+        setData(result);
+        setError('');
+      }
+    } catch {
+      if (seq.current === n) setError('Falha ao consultar pendências. Tente atualizar novamente.');
+    } finally {
+      if (seq.current === n) setBusy(false);
+    }
+  }, []);
+  useEffect(() => {
+    void load();
+    const check = () => {
+      if (document.visibilityState === 'visible') void load();
+    };
+    const timer = setInterval(check, 300000);
+    document.addEventListener('visibilitychange', check);
+    return () => {
+      seq.current++;
+      clearInterval(timer);
+      document.removeEventListener('visibilitychange', check);
+    };
+  }, [load]);
+  useEffect(() => show(20), [term, scope, category, priority]);
+  const reset = () => {
+    search('');
+    setScope('todos');
+    setCategory('');
+    setPriority(-1);
+  };
+  const jobs = (data?.items ?? [])
+    .filter(
+      (p) =>
+        (scope === 'todos' ||
+          (scope === 'reais' ? !p.teste && !p.arquivado : scope === 'teste' ? p.teste : p.arquivado)) &&
+        matchesSheet(term, [p.id, poolCode(p.id), p.concurso, p.modalidade, modalityNames[p.modalidade]]),
+    )
+    .flatMap((p) =>
+      classify({ ...p, cotasPagas: p.temVenda ? 1 : 0 }, Date.parse(data!.atualizadoEm)).map((reason) => ({
+        ...reason,
+        p,
+      })),
+    )
+    .sort(
+      (a, b) =>
+        a.priority - b.priority || Date.parse(a.p.corte) - Date.parse(b.p.corte) || a.p.id.localeCompare(b.p.id),
+    );
+  const themed = jobs.filter((j) => !category || j.key === category);
+  const visible = themed.filter((j) => priority < 0 || priority === j.priority);
+  const canSheet =
+    can('controle') && ['relatorios', 'financeiro', 'notas-fiscais', 'comissoes'].some((k) => can(k));
+  return (
+    <>
+      <div className="admin-page-heading">
+        <h1>Pendências</h1>
+        <button className="admin-button" disabled={busy} onClick={() => void load()}>
+          {busy ? 'Atualizando…' : 'Atualizar'}
+        </button>
+      </div>
+      {error && (
+        <p role="alert" className={css.problem}>
+          {error} {data && 'Exibindo a última consulta.'}
+        </p>
+      )}
+      {data && (
+        <section className={css.panel} aria-label="Pendências da equipe">
+          <h2>O que fazer agora</h2>
+          <p>
+            Uma tarefa por assunto e bolão. A lista é recalculada após as correções, a cada 5 minutos ou ao
+            atualizar.
+          </p>
+          <small>Última consulta em {dateTime(data.atualizadoEm)} · Horário de Brasília</small>
+          <div className={css.tools}>
+            <input
+              type="search"
+              placeholder="Código BL, concurso ou modalidade"
+              aria-label="Buscar bolão"
+              value={term}
+              onChange={(e) => search(e.target.value)}
+            />
+            <select aria-label="Cadastros" value={scope} onChange={(e) => setScope(e.target.value)}>
+              <option value="todos">Todos os bolões</option>
+              <option value="reais">Sem testes e arquivados</option>
+              <option value="teste">Testes</option>
+              <option value="arquivo">Arquivados</option>
+            </select>
+            <select
+              aria-label="Assunto"
+              value={category}
+              onChange={(e) => {
+                setCategory(e.target.value);
+                setPriority(-1);
+              }}
+            >
+              <option value="">Todos os assuntos ({jobs.length})</option>
+              {actions.map(([key, label]) => (
+                <option key={key} value={key}>
+                  {label} ({jobs.filter((j) => j.key === key).length})
+                </option>
+              ))}
+            </select>
+            <button className="admin-button" onClick={reset}>
+              Limpar filtros
+            </button>
+          </div>
+          <div className={css.bar}>
+            <button aria-pressed={priority === -1} onClick={() => setPriority(-1)}>
+              Todas <b>{themed.length}</b>
+            </button>
+            {levels.map((name, i) => (
+              <button key={name} aria-pressed={priority === i} onClick={() => setPriority(priority === i ? -1 : i)}>
+                {name} <b>{themed.filter((j) => j.priority === i).length}</b>
+              </button>
+            ))}
+          </div>
+          <p role="status">
+            {visible.length
+              ? visible.length + ' pendência(s) em ' + new Set(visible.map((j) => j.p.id)).size + ' bolão(ões)'
+              : 'Nenhuma pendência nesta seleção.'}
+          </p>
+          {visible.slice(0, limit).map(({ p, key, label, priority: level }) => {
+            const target =
+              key === 'horario'
+                ? 'concursos'
+                : key === 'fiscal'
+                  ? 'notas-fiscais'
+                  : key === 'prova'
+                    ? 'comprovantes'
+                    : key === 'registro'
+                      ? 'operacao'
+                      : key === 'jogos'
+                        ? 'jogos'
+                        : key === 'divergencias'
+                          ? 'recebimentos'
+                          : 'cotas';
+            const destinations: Record<string, string> = {
+              concursos: 'Concursos',
+              'notas-fiscais': 'Notas fiscais',
+              comprovantes: 'Comprovantes',
+              operacao: 'Operação',
+              jogos: 'Jogos',
+              recebimentos: 'Recebimentos',
+              cotas: 'Cotas',
+            };
+            return (
+              <article key={p.id + key} className={css.result}>
+                <div>
+                  <strong className={css.priority} data-level={level}>
+                    {levels[level]}
+                  </strong>{' '}
+                  <strong>{label}</strong>
+                  <p>
+                    <b>{poolCode(p.id)}</b> · {modalityNames[p.modalidade] ?? p.modalidade} #{p.concurso} ·{' '}
+                    {p.status}
+                    {p.teste ? ' · Teste' : ''}
+                    {p.arquivado ? ' · Arquivado' : ''}
+                  </p>
+                  <small>
+                    Limite {dateTime(p.corte)} · Sorteio {dateTime(p.sorteio)}
+                  </small>
+                  {key === 'fiscal' && (
+                    <small>
+                      {p.notasErro} com erro · {p.semNota} sem nota vinculada
+                    </small>
+                  )}
+                  {key === 'registro' && (
+                    <small>
+                      {p.provas || p.comprovanteExterno
+                        ? 'Há comprovante vinculado.'
+                        : 'Sem comprovante vinculado.'}{' '}
+                      {p.temVenda ? 'Há cotas pagas.' : ''}
+                    </small>
+                  )}
+                  <p>{guidance[key]}</p>
+                </div>
+                {canSheet && (
+                  <Link
+                    className="admin-button admin-button-primary"
+                    href={'/admin?view=controle&bolao=' + p.id + '&foco=' + key}
+                  >
+                    Abrir ficha
+                  </Link>
+                )}
+                {can(target) && (
+                  <Link className="admin-button" href={'/admin?view=' + target}>
+                    {destinations[target]}
+                  </Link>
+                )}
+                {!canSheet && !can(target) && <small>Encaminhe o código BL ao responsável pela área.</small>}
+              </article>
+            );
+          })}
+          {visible.length > limit && (
+            <button className="admin-button" onClick={() => show(limit + 20)}>
+              Mostrar mais ({visible.length - limit})
+            </button>
+          )}
+        </section>
+      )}
+    </>
+  );
+}

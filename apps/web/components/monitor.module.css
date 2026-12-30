@@ -115,3 +115,6 @@
   margin-top: 3px;
   color: #53687c;
 }
+.priority {display:inline-block;padding:5px 10px;border-radius:8px;background:#e5eefb;color:#224363;font-size:.85rem}
+.priority[data-level="0"] {color:#922733;background:#ffe7e9}
+.priority[data-level="1"] {color:#774609;background:#fff1d0}

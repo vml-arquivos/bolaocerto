@@ -27,7 +27,7 @@ export default function InstallPage() {
     <h2>Avisos no celular</h2>
     <p>Depois de instalar, entre na sua conta e ative os avisos em “Minha conta”. No iPhone, os avisos só funcionam com o app instalado na tela inicial (iOS 16.4 ou mais novo).</p>
     <h2>Conexão e atualizações</h2>
-    <p>Compras e consultas de pagamentos exigem internet. Sem conexão, o aplicativo informa a indisponibilidade; não registra compras nem pagamentos offline. Ao retornar, confira o status na conta antes de repetir uma operação. Quando houver nova versão, conclua a operação em andamento e use “Atualizar aplicativo”.</p>
+    <p>Compras e consultas de pagamentos exigem internet. Sem conexão, o aplicativo informa a indisponibilidade; não registra compras nem pagamentos offline. Ao retornar, confira o status na conta antes de repetir uma operação. Quando houver nova versão, conclua a operação em andamento antes de atualizar. Você também pode cancelar o aviso nesta sessão ou pedir um lembrete em 24 horas se a atualização ainda estiver pendente.</p>
     <p>Se estiver no navegador interno de WhatsApp ou Instagram, abra o link no Safari ou Chrome. A instalação e os nomes dos menus dependem do navegador e da versão do sistema.</p>
     <Link className="button button-secondary" href="/aplicativo">Abrir aplicativo do cotista</Link>
   </main><SiteFooter/></>;

@@ -299,6 +299,43 @@ export class ReportsService {
   }
 
   /** Controle de cotas por bolão: vendidas, pagas, aguardando, livres, participantes e receita. */
+  async pending() {
+    const now = new Date();
+    const items: Row[] = [];
+    let after: string | undefined;
+    // Lotes por chave para cobrir também os bolões anteriores aos 300 mais recentes.
+    for (;;) {
+      const batch = await this.prisma.bolao.findMany({
+        where: after ? { id: { gt: after } } : {},
+        take: 100, orderBy: { id: 'asc' },
+        select: {
+          id: true, status: true, registradoEm: true, comprovanteUrl: true, teste: true, arquivadoEm: true,
+          concurso: { select: { modalidade: true, numeroConcurso: true, cutoffAt: true, dataSorteio: true } },
+        },
+      });
+      if (!batch.length) break;
+      const ids = batch.map(p => p.id);
+      const [states, paid] = await Promise.all([
+        monitorPools(this.prisma, ids, now),
+        this.prisma.cota.groupBy({by:['bolaoId'],where:{bolaoId:{in:ids},status:{in:PAID_STATUSES}},_sum:{quantidade:true}}),
+      ]);
+      const sold = new Set(paid.filter(x => Number(x._sum.quantidade)>0).map(x => x.bolaoId));
+      for (const p of batch) {
+        const { jogosCadastrados, provas, notasErro, semNota, vencidas, divergencias } = states.get(p.id)!;
+        items.push({
+          id:p.id, status:p.status, modalidade:p.concurso.modalidade, concurso:p.concurso.numeroConcurso,
+          corte:p.concurso.cutoffAt, sorteio:p.concurso.dataSorteio, teste:p.teste, arquivado:Boolean(p.arquivadoEm),
+          registrado:Boolean(p.registradoEm)||['registrado','apurado'].includes(p.status),
+          comprovanteExterno:Boolean(p.comprovanteUrl), temVenda:sold.has(p.id),
+          jogosCadastrados, provas, notasErro, semNota, vencidas, divergencias,
+        });
+      }
+      if (batch.length<100) break;
+      after=batch[batch.length-1]!.id;
+    }
+    return { atualizadoEm: now, items };
+  }
+
   async pools(query: ReportQueryDto, admin?: AuthUser): Promise<Row[] | ReportFile | Preview | { json: true }> {
     const range = this.range(query);
     const selection=query.selecao!==undefined?selectedPools(query.selecao):null;

@@ -280,6 +280,7 @@ const FILTERS: Array<[string, string]> = [['todos', 'Todas'], ['pagas', 'Pagas']
 export function PoolControlView({ notify }: { notify: Notify }) {
   const [term,setTerm]=useState('');
   const requested=useSearchParams().get('bolao');
+  const requestedFocus=useSearchParams().get('foco');
   const [pools,setPools]=useState<Rec[]>([]);
   const [loading,setLoading]=useState(true);
   const [selected,setSelected]=useState<string|null>(null);
@@ -292,7 +293,9 @@ export function PoolControlView({ notify }: { notify: Notify }) {
   const seq=useRef(0);
   const open=(id:string,key='todos')=>{setFocus(key);setSelected(id)};
   const closePool=useCallback(()=>{setSelected(null);setFocus('todos')},[]);
-  useEffect(()=>{if(requested&&/^[a-f0-9]{8}-(?:[a-f0-9]{4}-){3}[a-f0-9]{12}$/i.test(requested))setSelected(requested)},[requested]);
+  useEffect(()=>{if(requested&&/^[a-f0-9]{8}-(?:[a-f0-9]{4}-){3}[a-f0-9]{12}$/i.test(requested)){
+    setFocus(actions.find(([key])=>key===requestedFocus)?.[0]??'todos');setSelected(requested)
+  }},[requested,requestedFocus]);
   const load=useCallback(async()=>{
     const id=++seq.current;
     setLoading(true);

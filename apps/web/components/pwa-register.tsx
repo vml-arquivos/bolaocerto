@@ -1,4 +1,5 @@
 'use client';
+import { UpdatePrompt } from './update-prompt';
 import { usePathname } from 'next/navigation';
 import { useEffect, useRef, useState } from 'react';
 import { clearInstallPrompt, getInstallPrompt, isAndroid, isStandalone, startInstallCapture, subscribeInstall, type InstallEvent } from './pwa-install';
@@ -80,7 +81,8 @@ export function PwaRegister() {
     let installingWorker: ServiceWorker | null = null;
     const stateChange = () => { if (!disposed && installingWorker?.state === 'installed' && navigator.serviceWorker.controller) setWaiting(registration?.waiting ?? null); };
     const updateFound = () => { installingWorker = registration?.installing ?? null; installingWorker?.addEventListener('statechange', stateChange); };
-    const controllerChange = () => { if (acceptedUpdate.current) window.location.reload(); };
+    const controllerChange = () => { setWaiting(null);
+      if (acceptedUpdate.current) { acceptedUpdate.current = false; window.location.reload(); } };
     const checkUpdate = () => { if (document.visibilityState === 'visible') void registration?.update().catch(() => undefined); };
     if ('serviceWorker' in navigator && window.isSecureContext) {
       navigator.serviceWorker.addEventListener('controllerchange', controllerChange);
@@ -109,7 +111,13 @@ export function PwaRegister() {
   }
   return <>
     {offline && <div className="app-network-status" role="status">Sem conexão. Compras, pagamentos e saldos precisam de conexão. Consulte sua conta ao reconectar antes de repetir uma operação.</div>}
-    {(!staff || adminApp) && waiting && <div className="pwa-update" role="status"><span>Nova versão disponível. Conclua compras e edições antes de atualizar.</span><button className="button button-secondary" onClick={() => { if (window.confirm('Atualizar e recarregar o aplicativo agora? Conclua operações em andamento antes de continuar.')) { acceptedUpdate.current = true; waiting.postMessage({ type: 'ACTIVATE_UPDATE' }); } }}>Atualizar aplicativo</button></div>}
+    {(!staff || adminApp) && app && waiting && <UpdatePrompt key={app} app={app} activate={()=>{
+      if (acceptedUpdate.current) return;
+      if (waiting.state!=='installed') { setWaiting(null); return; }
+      acceptedUpdate.current = true;
+      try { waiting.postMessage({ type: 'ACTIVATE_UPDATE' }); }
+      catch (error) { acceptedUpdate.current=false; throw error; }
+    }}/> }
     {app && !onInstallPage && !installed && !hidden && (prompt || ios || instructions) && <section className={`install-banner install-banner-${app}`} aria-label={`Instalar ${banner.title}`}><strong>{banner.title}</strong>{instructions || ios ? <p>{ios ? 'No iPhone/iPad: abra no Safari, toque em Compartilhar → Adicionar à Tela de Início. Se aparecer “Abrir como App”, mantenha ativado.' : 'No menu do navegador, procure “Instalar aplicativo” ou “Adicionar à tela inicial”. Se não aparecer, abra este site no Chrome ou Edge atualizado.'}</p> : <span>{banner.text}</span>}{prompt && <button className="button button-primary" disabled={busy} onClick={() => void install()}>{busy ? 'Aguarde…' : 'Instalar'}</button>}<button className="button button-ghost" onClick={dismiss}>Agora não</button>{message && <p role="status">{message}</p>}</section>}
     {app && !onInstallPage && installed && instructions && <div className="install-banner"><p>Você já está usando o aplicativo instalado.</p><button className="button" onClick={() => setInstructions(false)}>Fechar</button></div>}
   </>;

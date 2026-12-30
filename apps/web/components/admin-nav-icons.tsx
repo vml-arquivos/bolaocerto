@@ -3,6 +3,7 @@ import type { ReactNode } from 'react';
 /* Ícones do menu do painel: traço fino, mesmo tamanho e mesma espessura em todos (24×24, traço 1,75). */
 const P: Record<string, ReactNode> = {
   'visao-geral': <><rect x="3.5" y="3.5" width="7" height="8" rx="1.5" /><rect x="13.5" y="3.5" width="7" height="5" rx="1.5" /><rect x="13.5" y="11.5" width="7" height="9" rx="1.5" /><rect x="3.5" y="14.5" width="7" height="6" rx="1.5" /></>,
+  pendencias: <><rect x="4" y="4" width="16" height="17" rx="3"/><path d="M9 3h6v3H9zM8 11l1 1 2-2m3 1h2M8 16h1m4 0h3"/></>,
   relatorios: <><path d="M4 20V4" /><path d="M4 20h16" /><path d="M8 16v-5" /><path d="M12.5 16V8" /><path d="M17 16v-3" /></>,
   concursos: <><rect x="3.5" y="5" width="17" height="15.5" rx="2" /><path d="M3.5 10h17" /><path d="M8 3v4" /><path d="M16 3v4" /></>,
   boloes: <><path d="m12 3.5 8.5 4.25L12 12 3.5 7.75 12 3.5Z" /><path d="m3.5 12 8.5 4.25L20.5 12" /><path d="m3.5 16.25 8.5 4.25 8.5-4.25" /></>,

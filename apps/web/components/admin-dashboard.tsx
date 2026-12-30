@@ -1,4 +1,5 @@
 'use client';
+import { PendingView } from './pending-view';
 
 import { PERIOD_OPTIONS, periodRange } from '../lib/periods';
 import { FormEvent, useCallback, useEffect, useRef, useState } from 'react';
@@ -48,7 +49,7 @@ import { PromotionsAdminView } from './admin-promotions';
 import { ContractsAdminView } from './admin-contracts';
 
 // Telas que buscam os próprios dados (ou não precisam de lista): o painel não faz a busca genérica para elas.
-const selfLoadingViews = new Set(['auditoria', 'paineis', 'contratos', 'ranking', 'relatorios', 'financeiro', 'notas-fiscais', 'carteira', 'cupons', 'conexoes', 'integ-nfse', 'integ-pagamentos', 'integ-caixa', 'crm', 'controle', 'comunicados', 'configuracoes', 'vitrine', 'blog', 'documentos', 'funil', 'depoimentos', 'comissoes']);
+const selfLoadingViews = new Set(['pendencias', 'auditoria', 'paineis', 'contratos', 'ranking', 'relatorios', 'financeiro', 'notas-fiscais', 'carteira', 'cupons', 'conexoes', 'integ-nfse', 'integ-pagamentos', 'integ-caixa', 'crm', 'controle', 'comunicados', 'configuracoes', 'vitrine', 'blog', 'documentos', 'funil', 'depoimentos', 'comissoes']);
 const viewsWithTables = new Set(['concursos', 'boloes', 'jogos', 'cotas', 'recebimentos', 'pagamentos', 'afiliados', 'repasses', 'usuarios', 'operacao', 'comprovantes', 'lotericas', 'grupos', 'convites']);
 
 const MONTH_LABELS = ['Janeiro', 'Fevereiro', 'Março', 'Abril', 'Maio', 'Junho', 'Julho', 'Agosto', 'Setembro', 'Outubro', 'Novembro', 'Dezembro'];
@@ -232,6 +233,7 @@ function AdminDashboardContent({ testMode }: { testMode: boolean }) {
   };
 
   function renderView() {
+    if (view === 'pendencias') return <PendingView />;
     if (view === 'visao-geral') return <DashboardView ctx={ctx} />;
     if (view === 'relatorios') return <ReportsView />;
     if (view === 'financeiro') return <FinanceView />;

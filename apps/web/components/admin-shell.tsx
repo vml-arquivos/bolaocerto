@@ -15,6 +15,7 @@ import { NavIcon } from './admin-nav-icons';
 /** Atalhos fixos no topo do menu. */
 const topItems = [
   ['visao-geral', 'Resumo', 'RS'],
+  ['pendencias', 'Pendências', 'PE'],
   ['relatorios', 'Relatórios', 'RL'],
 ] as const;
 

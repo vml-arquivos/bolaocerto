@@ -50,6 +50,7 @@ export function viewModule(view: string): string | null {
  * administrador vê tudo menos a área da conta principal; operação só "Para fazer".
  */
 export function canOpenView(view: string, ctx: { role: string; superadmin: boolean; modules: string[] | null }): boolean {
+  if (view === 'pendencias') return ctx.role === 'admin' || ctx.role === 'operacao';
   if (ctx.superadmin) return true;
   if (view === 'auditoria' || view === 'paineis') return false;
   if (ctx.modules) {
@@ -61,7 +62,7 @@ export function canOpenView(view: string, ctx: { role: string; superadmin: boole
 }
 
 /** Ordem para achar a primeira tela liberada (quando a tela pedida está bloqueada). */
-const LANDING_ORDER = ['visao-geral', 'operacao', 'boloes', 'concursos', 'cotas', 'crm', 'afiliados', 'contratos', 'grupos', 'depoimentos', 'financeiro', 'recebimentos', 'comissoes', 'repasses', 'notas-fiscais', 'carteira', 'cupons', 'relatorios', 'comprovantes', 'lotericas', 'comunicados', 'vitrine', 'blog', 'usuarios', 'funil', 'documentos', 'conexoes', 'auditoria', 'configuracoes'];
+const LANDING_ORDER = ['visao-geral', 'operacao', 'boloes', 'concursos', 'cotas', 'crm', 'afiliados', 'contratos', 'grupos', 'depoimentos', 'financeiro', 'recebimentos', 'comissoes', 'repasses', 'notas-fiscais', 'carteira', 'cupons', 'relatorios', 'comprovantes', 'lotericas', 'comunicados', 'vitrine', 'blog', 'usuarios', 'funil', 'documentos', 'conexoes', 'auditoria', 'configuracoes', 'pendencias'];
 export function firstOpenView(ctx: { role: string; superadmin: boolean; modules: string[] | null }): string | null {
   return LANDING_ORDER.find((view) => canOpenView(view, ctx)) ?? null;
 }
