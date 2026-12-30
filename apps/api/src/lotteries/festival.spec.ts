@@ -145,8 +145,8 @@ describe('LotteriesService.createFestival / updateFestival', () => {
 });
 
 describe('calendário das festas', () => {
-  it('Mega da Virada 2026 vem do comunicado da CAIXA: 1º/01/2027 às 10h, confirmada', () => {
-    expect(proximoSorteioFesta('mega-da-virada', new Date('2026-11-03T12:00:00-03:00'))).toMatchObject({ data: '2027-01-01', hora: '10:00', confirmado: true });
+  it('Mega da Virada 2026 vem do comunicado da CAIXA: 1º/01/2027 às 11h, confirmada', () => {
+    expect(proximoSorteioFesta('mega-da-virada', new Date('2026-11-03T12:00:00-03:00'))).toMatchObject({ data: '2027-01-01', hora: '11:00', confirmado: true });
   });
   it('depois que o sorteio passa, prevê a data tradicional do ano seguinte às 20h', () => {
     expect(proximoSorteioFesta('mega-da-virada', new Date('2027-01-02T12:00:00-03:00'))).toMatchObject({ data: '2027-12-31', hora: '20:00', confirmado: false });
@@ -199,11 +199,11 @@ describe('hora oficial já preenchida', () => {
   beforeAll(() => { jest.useFakeTimers({ now: new Date('2026-11-11T12:00:00-03:00') }); });
   afterAll(() => { jest.useRealTimers(); });
 
-  it('Mega da Virada sem hora informada usa a hora oficial (10h) e fecha as apostas 1h antes', async () => {
+  it('Mega da Virada sem hora informada usa a hora oficial (11h) e fecha as apostas na véspera', async () => {
     const { service, db } = mk();
     await service.createFestival({ especial: 'mega-da-virada', dataSorteio: '2027-01-01' }, 'a1');
-    expect(db.rows[0]!.dataSorteio.toISOString()).toBe(new Date('2027-01-01T10:00:00-03:00').toISOString());
-    expect((db.rows[0] as unknown as { cutoffAt: Date }).cutoffAt.toISOString()).toBe(new Date('2027-01-01T09:00:00-03:00').toISOString());
+    expect(db.rows[0]!.dataSorteio.toISOString()).toBe(new Date('2027-01-01T11:00:00-03:00').toISOString());
+    expect((db.rows[0] as unknown as { cutoffAt: Date }).cutoffAt.toISOString()).toBe(new Date('2026-12-31T19:00:00-03:00').toISOString());
   });
   it('hora informada vale mais que a oficial', async () => {
     const { service, db } = mk();
@@ -214,8 +214,8 @@ describe('hora oficial já preenchida', () => {
     const { service, db } = mk();
     const out = await service.createManual({ modalidade: 'megasena', numeroConcurso: 3100, dataSorteio: '2027-01-01' } as never);
     expect(out).toMatchObject({ numeroConcurso: 3100, especial: 'mega-da-virada', nomeEspecial: 'Mega da Virada', numeroDefinido: true });
-    expect(db.rows[0]!.dataSorteio.toISOString()).toBe(new Date('2027-01-01T10:00:00-03:00').toISOString());
-    expect((db.rows[0] as unknown as { cutoffAt: Date }).cutoffAt.toISOString()).toBe(new Date('2027-01-01T09:00:00-03:00').toISOString());
+    expect(db.rows[0]!.dataSorteio.toISOString()).toBe(new Date('2027-01-01T11:00:00-03:00').toISOString());
+    expect((db.rows[0] as unknown as { cutoffAt: Date }).cutoffAt.toISOString()).toBe(new Date('2026-12-31T19:00:00-03:00').toISOString());
   });
   it('concurso manual em dia comum continua às 20h e sem marca de festa', async () => {
     const { service, db } = mk();
@@ -236,7 +236,7 @@ describe('concurso manual: número que já existe', () => {
     const out = await service.createManual({ modalidade: 'megasena', numeroConcurso: 3100, dataSorteio: '2027-01-01' } as never);
     expect(out.id).toBe('p');
     expect(db.rows).toHaveLength(1);
-    expect(db.rows[0]!.dataSorteio.toISOString()).toBe(new Date('2027-01-01T10:00:00-03:00').toISOString());
+    expect(db.rows[0]!.dataSorteio.toISOString()).toBe(new Date('2027-01-01T11:00:00-03:00').toISOString());
     expect(db.rows[0]).toMatchObject({ fonteSincronizacao: 'manual', especial: 'mega-da-virada' });
   });
   it('concurso real já cadastrado: o erro diz qual é e se ainda está vendendo', async () => {

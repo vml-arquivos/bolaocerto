@@ -1,3 +1,4 @@
+import { contestCutoff, insideSale } from '../pools/deadline';
 import { ConflictException, ForbiddenException } from '@nestjs/common';
 import { preserveFestivalSchedule } from '@bolaocerto/shared-types';
 import { ContestIntegrity, reviewContest } from './contest-integrity';
@@ -28,7 +29,7 @@ it('protege hora de festa na mesma data civil sem impedir mudança de dia',()=>{
   expect(preserveFestivalSchedule({...current,especial:null},base.dataSorteio)).toBe(false);
 });
 it('traz uma proposta do calendário interno por concurso, sem alterar a origem',()=>{
-  expect(reviewContest(base,now)).toMatchObject({boloes:12,proposta:{sorteio:'2027-01-01T13:00:00.000Z',limite:'2027-01-01T12:00:00.000Z'}});
+  expect(reviewContest(base,now)).toMatchObject({boloes:12,proposta:{sorteio:'2027-01-01T14:00:00.000Z',limite:'2026-12-31T22:00:00.000Z'}});
   expect(base.dataSorteio.getUTCHours()).toBe(3);
   expect(reviewContest({...base,especial:null},now)).toMatchObject({problema:'Hora a confirmar',proposta:null});
 });
@@ -36,7 +37,7 @@ it('não sugere ajuste sem calendário, após limite, com resultado ou número p
   for(const diff of [{especial:'desconhecido'},{numeroDefinido:false},{resultado:{id:'r'}},{status:'fechado'},{config:{horarioCorteLocal:'erro'}}])
     expect(reviewContest({...base,...diff},now)?.proposta).toBeNull();
   expect(reviewContest(base,new Date('2027-01-01T12:00Z'))?.proposta).toBeNull();
-  expect(reviewContest({...base,dataSorteio:new Date('2027-01-01T23:00Z')},now)).toBeNull();
+  expect(reviewContest({...base,dataSorteio:new Date('2027-01-01T23:00Z')},now)?.proposta?.sorteio).toBe('2027-01-01T14:00:00.000Z');
 });
 function setup(){
   const tx={ $queryRaw:jest.fn(),concurso:{findUnique:jest.fn().mockResolvedValue(base),update:jest.fn()},
@@ -51,7 +52,7 @@ it('prévia não grava e ajuste gera auditoria na mesma transação',async()=>{
   const {versao}=await service.inspect(base.id);
   expect(tx.concurso.update).not.toHaveBeenCalled();
   await service.apply(base.id,{versao,...confirm},actor);
-  expect(tx.concurso.update).toHaveBeenCalledWith({where:{id:base.id},data:{dataSorteio:new Date('2027-01-01T13:00Z'),cutoffAt:new Date('2027-01-01T12:00Z')}});
+  expect(tx.concurso.update).toHaveBeenCalledWith({where:{id:base.id},data:{dataSorteio:new Date('2027-01-01T14:00Z'),cutoffAt:new Date('2026-12-31T22:00Z')}});
   expect(record).toHaveBeenCalledWith(tx,expect.objectContaining({atorId:actor.id,evento:'concurso.horario.revisado'}));
 });
 it('rejeita prévia obsoleta, reserva e janela de venda incompatíveis',async()=>{
@@ -90,4 +91,21 @@ it('recusa hora indevida ou inválida e mantém prazo anterior',async()=>{
   tx.concurso.findUnique.mockResolvedValue({...base,especial:null,cutoffAt:new Date('2027-01-01T11:00Z')});
   for(const value of ['00:00','25:00','10:60','9:00'])await expect(service.inspect(base.id,value)).rejects.toThrow(ConflictException);
   expect((await service.inspect(base.id,'22:00')).proposta.limite).toBe('2027-01-01T11:00:00.000Z');
+});
+
+it('preserva o corte mais cedo, bloqueia número divergente e não reabre na virada',()=>{
+  const cutoffAt = new Date('2026-12-31T15:00:00-03:00');
+  expect(reviewContest({...base,cutoffAt},now)?.proposta?.limite).toBe(cutoffAt.toISOString());
+  expect(reviewContest({...base,numeroConcurso:3101},now)?.proposta).toBeNull();
+  expect(reviewContest(base,new Date('2026-12-31T19:00:00-03:00'))?.proposta).toBeNull();
+});
+
+it('bloqueia reservas na véspera mesmo antes de ajustar o cadastro antigo',()=>{
+  const end = new Date('2026-12-31T19:00:00-03:00');
+  expect(contestCutoff(base)).toEqual(end);
+  expect(insideSale({concurso:base},new Date(end.getTime()-1))).toBe(true);
+  expect(insideSale({concurso:base},end)).toBe(false);
+  expect(contestCutoff({...base,cutoffAt:new Date('2027-01-01T23:30:00-03:00')}))
+    .toEqual(new Date('2026-12-31T22:00:00-03:00'));
+  expect(contestCutoff({...base,especial:null})).toEqual(base.cutoffAt);
 });

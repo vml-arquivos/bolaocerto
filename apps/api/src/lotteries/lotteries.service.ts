@@ -178,7 +178,7 @@ export class LotteriesService {
       if (already) continue;
       try {
         const contestNumber = await this.findContestOnDay(modalidade, nextNumber, nextDate, draw.data, sources, timeoutMs);
-        if (contestNumber === null) continue;
+        if (contestNumber === null || (draw.concurso && draw.concurso !== contestNumber)) continue;
         await this.adoptFestival(modalidade, horarioCorteLocal, contestNumber, targetInstant, preset);
         found += 1;
       } catch { /* melhor esforço */ }
@@ -218,7 +218,7 @@ export class LotteriesService {
 
   /** Grava o concurso numerado da festa: marca o que já existe, adota o provisório do mesmo dia ou cria. Mantém a hora oficial da festa. */
   private async adoptFestival(modalidade: ModalidadeLoteria, horarioCorteLocal: string, numero: number, drawDate: Date, preset: { chave: string; nome: string }): Promise<void> {
-    const cutoffAt = festivalCutoff(drawDate, horarioCorteLocal);
+    const cutoffAt = festivalCutoff(drawDate, horarioCorteLocal, preset.chave);
     await this.prisma.$transaction(async (tx) => {
       await adoptProvisionalContests(tx as unknown as FestaTx, modalidade, numero, drawDate);
       const existing = await tx.concurso.findUnique({ where: { modalidade_numeroConcurso: { modalidade, numeroConcurso: numero } }, include: { resultado: { select: { id: true } } } });
@@ -409,7 +409,7 @@ export class LotteriesService {
     const drawDate = new Date(`${dto.dataSorteio}T${hora}:00-03:00`);
     if (Number.isNaN(drawDate.getTime()) || brazilDayKey(drawDate) !== dto.dataSorteio) throw new BadRequestException('Data do sorteio inválida.');
     if (drawDate.getTime() <= Date.now()) throw new BadRequestException('A data do sorteio deve ser futura.');
-    const cutoffAt = known || hora==='00:00' ? festivalCutoff(drawDate, config.horarioCorteLocal) : importedCutoff(drawDate, config.horarioCorteLocal);
+    const cutoffAt = known || hora==='00:00' ? festivalCutoff(drawDate, config.horarioCorteLocal, known?.preset.chave) : importedCutoff(drawDate, config.horarioCorteLocal);
     if(cutoffAt.getTime()<=Date.now())throw new BadRequestException('O prazo de venda já encerrou. Confira a data e a hora de Brasília.');
     await assertNumberNotDrawn(this.prisma, modalidade, dto.numeroConcurso);
     const exists = await this.prisma.concurso.findUnique({ where: { modalidade_numeroConcurso: { modalidade, numeroConcurso: dto.numeroConcurso } } });
@@ -476,7 +476,7 @@ export class LotteriesService {
     if (Number.isNaN(drawDate.getTime())) throw new BadRequestException('Data do sorteio inválida.');
     if (brazilDayKey(drawDate) !== dto.dataSorteio) throw new BadRequestException('Data do sorteio inválida.');
     if (drawDate.getTime() <= Date.now()) throw new BadRequestException('A data do sorteio deve ser futura.');
-    if(festivalCutoff(drawDate,config.horarioCorteLocal).getTime()<=Date.now())throw new BadRequestException('O prazo de venda deste sorteio já encerrou.');
+    if(festivalCutoff(drawDate,config.horarioCorteLocal,preset?.chave).getTime()<=Date.now())throw new BadRequestException('O prazo de venda deste sorteio já encerrou.');
     const defined = dto.numeroConcurso !== undefined;
     if (defined) await assertNumberNotDrawn(this.prisma, modalidade, dto.numeroConcurso!);
     const numero = defined ? dto.numeroConcurso! : provisionalContestNumber(drawDate);
@@ -496,7 +496,7 @@ export class LotteriesService {
     }
     const contest = await this.prisma.concurso.create({
       data: {
-        modalidade, numeroConcurso: numero, dataSorteio: drawDate, cutoffAt: festivalCutoff(drawDate, config.horarioCorteLocal),
+        modalidade, numeroConcurso: numero, dataSorteio: drawDate, cutoffAt: festivalCutoff(drawDate, config.horarioCorteLocal, preset?.chave),
         valorEstimadoPremio: dto.valorEstimadoPremio ?? null, acumulado: false, status: 'aberto', fonteSincronizacao: 'manual',
         especial: preset?.chave ?? 'personalizado', nomeEspecial: nome, numeroDefinido: defined,
       },

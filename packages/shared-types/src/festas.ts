@@ -17,15 +17,36 @@ export const FESTAS_PRESETS: readonly FestaPreset[] = [
 ];
 
 /** Quando a festa acontece: dia (AAAA-MM-DD), hora de Brasília (HH:mm) e se a CAIXA já confirmou. */
-export interface FestaSorteio { data: string; hora: string; confirmado: boolean; fonte: string }
+export interface FestaSorteio { data: string; hora: string; confirmado: boolean; fonte: string; fimApostas?: string; concurso?: number }
 
 /**
  * Datas já conhecidas (calendário da CAIXA). A CAIXA muda dia e horário de tempos em tempos
- * (a Mega da Virada 2026 passou de 31/12 às 20h para 1º/01/2027 às 10h), então o administrador sempre pode ajustar.
+ * (a Mega da Virada 2026 passou de 31/12 às 20h para 1º/01/2027 às 11h), então o administrador sempre pode ajustar.
  */
 export const FESTAS_CALENDARIO: Record<string, readonly FestaSorteio[]> = {
-  'mega-da-virada': [{ data: '2027-01-01', hora: '10:00', confirmado: true, fonte: 'Comunicado da CAIXA: sorteio em 1º de janeiro de 2027, às 10h (apostas abertas desde 3 de novembro de 2026)' }],
+  // https://caixanoticias.caixa.gov.br/Paginas/Not%C3%ADcias/2026/11-NOVEMBRO/Premio-da-Mega-da-Virada-2026-deve-ultrapassar-R-1-bilhao.aspx
+  'mega-da-virada': [{
+    data: '2027-01-01', hora: '11:00', confirmado: true, concurso: 3100,
+    fimApostas: '2026-12-31T22:00:00-03:00',
+    fonte: 'CAIXA Notícias, 03/11/2026, concurso 3100. Apostas até 31/12/2026 às 22h. Sorteio em 01/01/2027 às 11h. O corte interno pode ser anterior.',
+  }],
 };
+
+/** Aplica o horário operacional no último dia de apostas, sem prorrogar o corte salvo. */
+export function capFestivalSales(key: string | null | undefined, draw: Date, cutoff: Date, localTime?: string): Date {
+  if (!key) return cutoff;
+  const event = FESTAS_CALENDARIO[key]?.find(e => e.confirmado && e.data === brazilDayKey(draw));
+  if (!event?.fimApostas) return cutoff;
+  const closing = new Date(event.fimApostas);
+  const hour = localTime ?? brazilTime(cutoff);
+  const local = Date.parse(brazilDayKey(closing) + 'T' + hour + ':00-03:00');
+  if (!Number.isFinite(local)) throw new Error('Horário de encerramento inválido.');
+  return new Date(Math.min(cutoff.getTime(), closing.getTime(), local));
+}
+
+function brazilTime(value: Date) {
+  return new Date(value.getTime() - 3 * 3600000).toISOString().slice(11, 16);
+}
 
 const HORA_PADRAO = '20:00';
 const FONTE_PREVISAO = 'Previsão pela data tradicional. Confirme no site da CAIXA.';

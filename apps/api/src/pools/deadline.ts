@@ -1,4 +1,4 @@
-import { boundedCutoff,dateOnlyDraw } from '@bolaocerto/shared-types';
+import { capFestivalSales,boundedCutoff,dateOnlyDraw } from '@bolaocerto/shared-types';
 
 type Schedule = {
   dataSorteio?:Date;
@@ -10,7 +10,8 @@ type Window = {vendaInicioEm?:Date|null; vendaFimEm?:Date|null};
 export function contestCutoff(c:Schedule):Date {
   if(!c.dataSorteio)return c.cutoffAt;
   const civilDate=dateOnlyDraw(c.dataSorteio)&&!c.especial&&['caixa','fallback'].includes(c.fonteSincronizacao??'');
-  return boundedCutoff(c.dataSorteio,c.cutoffAt,civilDate);
+  const operational = capFestivalSales(c.especial, c.dataSorteio, c.cutoffAt);
+  return boundedCutoff(c.dataSorteio, operational, civilDate);
 }
 export function saleDeadline(pool:Window,contest:Schedule){
   const end=contestCutoff(contest);

@@ -600,7 +600,7 @@ export function PoolWizard({ contests, groupId, groups = [], role = 'admin', edi
             <label className="admin-field"><span>Dia do sorteio</span><input type="date" value={festaDate} onChange={(event) => setFestaDate(event.target.value)} /></label>
             <label className="admin-field"><span>Hora do sorteio (Brasília)</span><input type="time" value={festaHora} onChange={(event) => setFestaHora(event.target.value)} /></label>
           </div>
-          {festaSorteio && <p className="admin-note" role="status">{festaSorteio.confirmado ? 'Data confirmada pela CAIXA.' : `Data prevista, ainda não confirmada: ${festaSorteio.fonte.replace(/\.$/, '')}.`} As apostas fecham 1 hora antes do sorteio ou no horário padrão da modalidade, o que for mais cedo.</p>}
+          {festaSorteio && <p className="admin-note" role="status">{festaSorteio.confirmado ? 'Data confirmada pela CAIXA.' : `Data prevista, ainda não confirmada: ${festaSorteio.fonte.replace(/\.$/, '')}.`} {festaSorteio.confirmado ? festaSorteio.fonte : 'Confira o último dia de apostas e o horário de corte antes de publicar.'}</p>}
           <button type="button" className="admin-button admin-button-primary" disabled={festaBusy} onClick={() => void createDateContest()}>{festaBusy ? 'Criando…' : `Criar concurso de ${modalityNames[modality] ?? modality}`}</button>
         </div>
       </div>}

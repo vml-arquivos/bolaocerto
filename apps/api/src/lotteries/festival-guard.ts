@@ -1,5 +1,5 @@
 import { BadRequestException } from '@nestjs/common';
-import { calculateBrazilCutoff, provisionalContestNumber } from '@bolaocerto/shared-types';
+import { capFestivalSales, calculateBrazilCutoff, provisionalContestNumber } from '@bolaocerto/shared-types';
 
 type Db = {
   concurso: { findFirst: (args: never) => Promise<{ numeroConcurso: number } | null>; findMany: (args: never) => Promise<any[]>; findUnique: (args: never) => Promise<any>; update: (args: never) => Promise<any> };
@@ -8,10 +8,10 @@ type Db = {
 };
 
 /** Fecha as apostas no horário padrão da modalidade ou 1 hora antes do sorteio, o que vier primeiro (sorteios de manhã). */
-export function festivalCutoff(drawDate: Date, horarioCorteLocal: string): Date {
+export function festivalCutoff(drawDate: Date, horarioCorteLocal: string, key?: string | null): Date {
   const standard = calculateBrazilCutoff(drawDate, horarioCorteLocal);
   const beforeDraw = new Date(drawDate.getTime() - 60 * 60 * 1000);
-  return standard.getTime() <= beforeDraw.getTime() ? standard : beforeDraw;
+  return capFestivalSales(key, drawDate, standard <= beforeDraw ? standard : beforeDraw, horarioCorteLocal);
 }
 
 const NOMES: Record<string, string> = { megasena: 'Mega-Sena', lotofacil: 'Lotofácil', quina: 'Quina', lotomania: 'Lotomania', duplasena: 'Dupla Sena', timemania: 'Timemania', diadesorte: 'Dia de Sorte', supersete: 'Super Sete', loteca: 'Loteca' };
@@ -43,7 +43,7 @@ export async function healBrokenFestivals(db: Db): Promise<number> {
       if (row.status !== 'apurado' || row.resultado || row.cutoffAt <= now || row.dataSorteio <= now) continue;
       const where = { id: row.id, status: 'apurado', resultado: { is: null }, cutoffAt: row.cutoffAt, dataSorteio: row.dataSorteio };
       const config = await db.configLoteria.findUnique({ where: { modalidade: row.modalidade } } as never);
-      const cutoffAt = new Date(Math.min(row.cutoffAt.getTime(), festivalCutoff(row.dataSorteio, config?.horarioCorteLocal ?? '19:00').getTime()));
+      const cutoffAt = new Date(Math.min(row.cutoffAt.getTime(), festivalCutoff(row.dataSorteio, config?.horarioCorteLocal ?? '19:00', row.especial).getTime()));
       if (cutoffAt <= now) continue;
       if (row._count.boloes > 0) { await db.concurso.update({ where, data: { status: 'aberto', cutoffAt } } as never); fixed += 1; continue; }
       const provisional = provisionalContestNumber(row.dataSorteio);

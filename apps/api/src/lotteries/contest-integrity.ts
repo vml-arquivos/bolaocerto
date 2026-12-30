@@ -28,18 +28,23 @@ export function reviewContest(c: Contest, now: Date) {
   const day = brazilDayKey(c.dataSorteio);
   const uncertain = drawReview(c).horaIncerta;
   const midnight = c.dataSorteio.getTime() === Date.parse(day+'T00:00:00-03:00');
+  const known = FESTAS_PRESETS.find(p=>p.chave===c.especial && p.modalidade===c.modalidade);
+  const event = known && FESTAS_CALENDARIO[known.chave]?.find(x=>x.data===day && x.confirmado);
+  const matched = event && (!event.concurso || event.concurso === c.numeroConcurso);
+  const wrongTime = Boolean(matched && event && c.dataSorteio.getTime() !== Date.parse(day+'T'+event.hora+':00-03:00'));
+  const late = Boolean(matched && event?.fimApostas && c.cutoffAt.getTime() > Date.parse(event.fimApostas));
   const problem = c.cutoffAt <= now ? 'Limite vencido com status aberto'
     : c.resultado ? 'Concurso aberto com resultado'
+    : event?.concurso && c.numeroDefinido && !matched ? 'Número divergente do calendário oficial'
+    : late ? 'Limite posterior ao encerramento oficial das apostas'
+    : wrongTime ? 'Horário divergente do calendário oficial'
     : uncertain && brazilDayKey(c.cutoffAt) <= day ? 'Hora a confirmar'
     : c.cutoffAt >= c.dataSorteio ? 'Limite igual ou posterior ao sorteio' : null;
   if (!problem) return null;
-  const known = FESTAS_PRESETS.find(p=>p.chave===c.especial && p.modalidade===c.modalidade);
-  const event = known && FESTAS_CALENDARIO[known.chave]?.find(x=>x.data===day && x.confirmado);
   let proposta = null;
-  if (/^([01]\d|2[0-3]):[0-5]\d$/.test(c.config.horarioCorteLocal) && c.status==='aberto' && c.numeroDefinido && c.numeroConcurso>0 && !c.resultado && midnight && event &&
-      c.cutoffAt >= c.dataSorteio && c.cutoffAt > now) {
+  if (/^([01]\d|2[0-3]):[0-5]\d$/.test(c.config.horarioCorteLocal) && c.status==='aberto' && c.numeroDefinido && c.numeroConcurso>0 && !c.resultado && (wrongTime || late || midnight) && matched && event && c.cutoffAt > now) {
     const draw = new Date(day+'T'+event.hora+':00-03:00');
-    const cutoff = festivalCutoff(draw,c.config.horarioCorteLocal);
+    const cutoff = new Date(Math.min(c.cutoffAt.getTime(),festivalCutoff(draw,c.config.horarioCorteLocal,c.especial).getTime()));
     if (cutoff > now && cutoff <= c.cutoffAt && cutoff < draw) {
       proposta = { sorteio:draw.toISOString(), limite:cutoff.toISOString(), fonte:event.fonte };
     }
@@ -47,7 +52,7 @@ export function reviewContest(c: Contest, now: Date) {
   const permiteHora=uncertain && c.numeroDefinido && c.numeroConcurso>0 && c.status==='aberto' &&
     !c.resultado && c.cutoffAt>now && brazilDayKey(c.cutoffAt)<=day &&
     /^([01]\d|2[0-3]):[0-5]\d$/.test(c.config.horarioCorteLocal);
-  return { permiteHora,horaIncerta:uncertain||Boolean(midnight&&c.especial&&c.cutoffAt>=c.dataSorteio),id:c.id, modalidade:c.modalidade, numero:c.numeroDefinido ? c.numeroConcurso : null,
+  return { permiteHora,horaIncerta:uncertain||Boolean(midnight&&c.especial),id:c.id, modalidade:c.modalidade, numero:c.numeroDefinido ? c.numeroConcurso : null,
     nome:c.nomeEspecial, problema:problem, boloes:c._count.boloes, sorteio:c.dataSorteio.toISOString(),
     limite:c.cutoffAt.toISOString(), proposta };
 }
