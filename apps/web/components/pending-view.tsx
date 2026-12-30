@@ -10,6 +10,11 @@ import { answerQuestion } from '../lib/ops-assistant';
 import css from './monitor.module.css';
 
 const guidance: Record<string, string> = {
+  ocupacao: 'Confira o contador do bolão com a soma das cotas pagas e reservadas.',
+  capacidade: 'Revise a lotação e as reservas antes de aceitar novas vendas.',
+  transferencia: 'Confira no histórico a autoria, o motivo e a situação anterior da transferência.',
+  rateio: 'Compare o prêmio apurado com as parcelas das cotas antes de liberar valores.',
+  duplicidade: 'Confira as referências com o provedor antes de qualquer estorno.',
   divergencias: 'Confira a cota e o pagamento antes de dar baixa. Verifique o recibo após a confirmação.',
   fiscal: 'Confira a emissão e a resposta da prefeitura antes de tentar emitir novamente.',
   vencidas: 'Verifique se houve pagamento antes de liberar qualquer reserva.',
@@ -131,6 +136,7 @@ export function PendingView({ compact = false }: { compact?: boolean }) {
       </Link>
     );
   }
+  const critical=new Set(jobs.filter(j=>j.priority===0).map(j=>j.p.id));
   const response=submitted?answerQuestion(allJobs,submitted):null;
   const themed = (mine ? own : jobs).filter((j) => !category || j.key === category);
   const visible = themed.filter((j) => priority < 0 || priority === j.priority);
@@ -149,6 +155,18 @@ export function PendingView({ compact = false }: { compact?: boolean }) {
           {error} {data && 'Exibindo a última consulta.'}
         </p>
       )}
+      {data&&<section className={css.panel} aria-label="Central de inconsistências">
+        <h2>Central de inconsistências</h2>
+        <p>Equipe · {new Set(jobs.map(j=>j.p.id)).size} bolões com pendências · {critical.size} críticos. Contagem por bolão no escopo e busca atuais, antes dos filtros de responsável, assunto e prioridade.</p>
+        <div className={css.bar}>
+          <button type="button" onClick={()=>{setMine(false);setCategory('');setPriority(0)}}>Ver críticos · {critical.size}</button>
+          {actions.filter(([k])=>['ocupacao','capacidade','rateio','transferencia','duplicidade','divergencias','registro','visibilidade'].includes(k)).map(([k,title])=>{
+            const count=jobs.filter(j=>j.key===k).length;
+            return count>0?<button key={k} type="button" aria-pressed={category===k} onClick={()=>{setMine(false);setCategory(category===k?'':k);setPriority(-1)}}>{title} · {count}</button>:null
+          })}
+          <button type="button" onClick={reset}>Todas as pendências</button>
+        </div>
+      </section>}
       {routines.length > 0 && (
         <section className={css.panel} aria-label="Rotinas automáticas">
           <h2>Rotinas automáticas</h2>

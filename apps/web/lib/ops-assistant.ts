@@ -20,6 +20,11 @@ export function interpretQuestion(input: string) {
   )
     return null;
   const keys = [
+    [/capacidade|excesso de cotas/,'capacidade'],
+    [/contador|ocupacao/,'ocupacao'],
+    [/rateio|premiacao/,'rateio'],
+    [/transferencia/,'transferencia'],
+    [/duplicidade|repetida/,'duplicidade'],
     [/restrit|invisiv|visibilidade|ocult/, 'visibilidade'],
     [/sem comprovante|falta.*comprovante/, 'prova'],
     [/sem registro|registro|registrado/, 'registro'],

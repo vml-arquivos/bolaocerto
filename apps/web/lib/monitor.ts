@@ -1,5 +1,10 @@
 type RecordData = Record<string, unknown>;
 export const actions = [
+  ['ocupacao','Contador de cotas'],
+  ['capacidade','Acima da capacidade'],
+  ['rateio','Rateio de prêmio'],
+  ['transferencia','Transferência incompleta'],
+  ['duplicidade','Referência repetida'],
   ['divergencias', 'Conferir pagamentos'],
   ['vencidas', 'Reservas vencidas'],
   ['fiscal', 'Notas fiscais'],
@@ -13,6 +18,11 @@ export const actions = [
 export function classify(pool: RecordData, now: number) {
   const reasons: { key: string; label: string; priority: number }[] = [];
   const add = (key: string, label: string, priority: number) => reasons.push({ key, label, priority });
+  if (pool.contadorDivergente) add('ocupacao','Contador diferente das cotas pagas e reservadas',0);
+  if (pool.capacidadeExcedida) add('capacidade','Cotas acima do limite do bolão',0);
+  if (pool.rateioPendente) add('rateio','Rateio incompleto ou diferente do prêmio apurado',0);
+  if (Number(pool.transferenciasIncompletas)>0) add('transferencia','Transferências com histórico incompleto · '+pool.transferenciasIncompletas+' venda(s)',1);
+  if (Number(pool.referenciasRepetidas)>0) add('duplicidade','Referência de pagamento repetida no bolão',0);
   const live = !['cancelado', 'apurado'].includes(String(pool.status));
   const sold = Number(pool.cotasPagas) > 0;
   const cutoff = Date.parse(String(pool.corte));
@@ -91,4 +101,10 @@ export function compareNumbers(numbers: string[], draw: unknown) {
   const targets = new Set(draw.map(Number));
   const hits = new Set(numbers.filter((v) => /^\d{1,2}$/.test(v) && targets.has(Number(v))).map(Number));
   return hits;
+}
+
+export function integrityLevel(reasons: {priority:number}[]) {
+  if (reasons.some(r=>r.priority===0)) return 'Crítico';
+  if (reasons.some(r=>r.priority===1)) return 'Atenção';
+  return reasons.length?'A fazer':'Sem alertas detectados';
 }

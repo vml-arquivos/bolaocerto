@@ -162,7 +162,7 @@ describe('Ficha individual por código BL', () => {
   });
   function setup(data: Record<string, unknown> = pool) {
     const { prisma, audit } = service([sale, share({ status: StatusCota.cancelada, pagamento: null, comissao: null })]);
-    return new ReportsService({ ...prisma, bolao: { findUnique: jest.fn().mockResolvedValue(data) } } as never, audit as never);
+    return new ReportsService({ ...prisma, auditoriaEvento: {findMany: jest.fn().mockResolvedValue([])}, bolao: { findUnique: jest.fn().mockResolvedValue(data) } } as never, audit as never);
   }
   it('separa comprador e titular e não inclui a cota cancelada no total pago', async () => {
     const result = await setup().poolSheet(pool.id, {}, admin);
@@ -231,4 +231,15 @@ describe('Conferência de boletos V121',()=>{
   expect(file).toHaveProperty('buffer');
   expect(prisma.pagamento.findMany.mock.calls[0][0]).toEqual(prisma.pagamento.findMany.mock.calls[1][0]);
  });
+});
+
+it('registra a geração da ficha no bolão somente quando existe arquivo',async()=>{
+ const sale=share();
+ const {prisma,audit}=service([sale]);
+ const pool={...sale.bolao,id:sale.bolaoId,status:'aberto',totalCotas:10,taxaAdministracaoPct:20,jogos:[],anexos:[],numerosApostados:[],premioMinimoLiberacao:null};
+ const reports=new ReportsService({...prisma,bolao:{findUnique:async()=>pool}} as never,audit as never);
+ await reports.poolSheet(pool.id,{formato:'csv',previa:'1'},admin);
+ expect(audit.record).not.toHaveBeenCalled();
+ await reports.poolSheet(pool.id,{formato:'csv'},admin);
+ expect(audit.record).toHaveBeenCalledWith(expect.anything(),expect.objectContaining({entidadeId:pool.id,evento:'bolao.ficha_gerada',atorId:admin.id}));
 });

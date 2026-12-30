@@ -1,4 +1,5 @@
 'use client';
+import { UniversalSearch } from './universal-search';
 
 import { PendingView } from './pending-view';
 import Link from 'next/link';
@@ -213,7 +214,7 @@ export function AdminShell({ children, testMode = false }: { children: ReactNode
             <button type="button" className="admin-topbar-logout" onClick={() => void logout()}>Sair</button>
           </div>
         </header>
-        <main className="admin-main" id="admin-main-content"><ViewAsBanner />{current!=='pendencias'&&canOpen('pendencias')&&<PendingView compact/>}<PushPrompt audience="equipe" />{children}</main>
+        <main className="admin-main" id="admin-main-content"><ViewAsBanner />{canOpen('pendencias')&&<UniversalSearch key={current} full={canOpen('auditoria')} canSheet={canOpen('controle')&&['relatorios','financeiro','notas-fiscais','comissoes'].some(k=>canOpen(k))}/>}{current!=='pendencias'&&canOpen('pendencias')&&<PendingView compact/>}<PushPrompt audience="equipe" />{children}</main>
       </section>
     </div>
   );

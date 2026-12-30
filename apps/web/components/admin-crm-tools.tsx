@@ -4,6 +4,7 @@ import css from './monitor.module.css';
 import {actions,classify,encodeSelection,lookupFields,matchesParticipant,moneySum} from '../lib/monitor';
 import { SaleReview } from './sale-review';
 
+import { Timeline360 } from './timeline360';
 import { PoolOverview } from './pool-overview';
 import { drawLabel, matchesSheet } from '../lib/pool-sheet';
 import { poolCode } from '../lib/pool-code';
@@ -281,6 +282,7 @@ const FILTERS: Array<[string, string]> = [['todos', 'Todas'], ['pagas', 'Pagas']
 
 export function PoolControlView({ notify }: { notify: Notify }) {
   const [term,setTerm]=useState('');
+  const requestedShare=useSearchParams().get('cota');
   const requested=useSearchParams().get('bolao');
   const requestedFocus=useSearchParams().get('foco');
   const [pools,setPools]=useState<Rec[]>([]);
@@ -297,7 +299,7 @@ export function PoolControlView({ notify }: { notify: Notify }) {
   const closePool=useCallback(()=>{setSelected(null);setFocus('todos')},[]);
   useEffect(()=>{if(requested&&/^[a-f0-9]{8}-(?:[a-f0-9]{4}-){3}[a-f0-9]{12}$/i.test(requested)){
     setFocus(actions.find(([key])=>key===requestedFocus)?.[0]??'todos');setSelected(requested)
-  }},[requested,requestedFocus]);
+  }},[requested,requestedFocus,requestedShare]);
   const load=useCallback(async()=>{
     const id=++seq.current;
     setLoading(true);
@@ -321,7 +323,7 @@ export function PoolControlView({ notify }: { notify: Notify }) {
   const totals={pagas:moneySum(visible,'cotasPagas'),aguardando:moneySum(visible,'cotasAguardando'),receita:moneySum(visible,'receita'),aReceber:moneySum(visible,'aReceber')};
   return <>
     <div className="admin-page-heading"><div><h1>Acompanhar bolão</h1></div><button className="admin-button" disabled={loading} onClick={()=>void load()}>{loading?'Atualizando…':'Atualizar'}</button></div>
-    {selected&&<PoolDetail key={selected} initialFocus={focus} id={selected} onClose={closePool} onChanged={load} notify={notify}/>}
+    {selected&&<PoolDetail key={selected+(requestedShare??'')} initialShare={selected===requested?requestedShare:null} initialFocus={focus} id={selected} onClose={closePool} onChanged={load} notify={notify}/>}
     {error&&<p role="alert" className={css.problem}>{error} {stamp?'Exibindo a última consulta.':''}</p>}
     <section className={css.panel} aria-label="Prioridades dos bolões">
     <h2>O que precisa de atenção</h2>
@@ -355,19 +357,20 @@ export function PoolControlView({ notify }: { notify: Notify }) {
   </>;
 }
 
-export function PoolDetail({ id, onClose, onChanged, notify, onRegister,initialFocus='todos' }: { initialFocus?:string; onRegister?: () => void; id: string; onClose: () => void; onChanged: () => void; notify: Notify }) {
+export function PoolDetail({ id, onClose, onChanged, notify, onRegister,initialShare,initialFocus='todos' }: { initialShare?:string|null; initialFocus?:string; onRegister?: () => void; id: string; onClose: () => void; onChanged: () => void; notify: Notify }) {
   const [data, setData] = useState<Rec | null>(null);
   const attachmentCount = useRef<number | null>(null);
-  const [person, setPerson] = useState('');
+  const [person, setPerson] = useState(initialShare&&/^[a-f0-9-]{36}$/i.test(initialShare)?initialShare:'');
   const [filter, setFilter] = useState(()=>FILTERS.some(([k])=>k===initialFocus)?initialFocus:'todos');
   const ready=!!data;
   useEffect(()=>{
-    if(!ready||initialFocus==='todos')return;
+    if(!ready)return;
+    if(initialFocus==='todos'){if(initialShare)document.getElementById('bl-participants')?.focus();return;}
     const anchor=['prova','visibilidade'].includes(initialFocus)?'bl-files':initialFocus==='jogos'?'bl-games':['fiscal','divergencias','vencidas'].includes(initialFocus)?'bl-participants':'bl-issues';
     const node=document.getElementById(anchor);
     if(anchor==='bl-games'&&node?.parentElement instanceof HTMLDetailsElement)node.parentElement.open=true;
     node?.focus();
-  },[ready,initialFocus]);
+  },[ready,initialFocus,initialShare]);
   const [busy, setBusy] = useState(false);
 
   const load = useCallback(async () => {
@@ -409,6 +412,7 @@ export function PoolDetail({ id, onClose, onChanged, notify, onRegister,initialF
       <Kpi label="Receita bruta" value={brl(summary.receitaBruta)} hint={`jogos ${brl(summary.custoJogos)} · taxa ${brl(summary.taxaAdministracao)}`} tone="violet" />
       <Kpi label="Fica com a plataforma" value={brl(Number(summary.taxaAdministracao ?? 0) - Number(summary.comissoes ?? 0))} hint={`comissões de afiliados ${brl(summary.comissoes)}`} tone="rose" />
     </div>
+    <Timeline360 data={data}/>
     <PoolOverview data={data} id={id} />
     <h3 className="admin-subtitle" id="bl-participants" tabIndex={-1}>Compradores e titulares</h3>
     <label className="admin-field"><span>Buscar por comprador, titular, CPF, contato, afiliado, recibo ou transação</span>

@@ -77,6 +77,7 @@ describe('Inicialização completa da API (AppModule)', () => {
     await request(app.getHttpServer()).get('/api/v1/recibos/nao-e-uuid/verificar').expect(400);
   });
 
+  it("exige autenticação na busca universal",async()=>{await request(app.getHttpServer()).post("/api/v1/admin/pendencias/busca").send({termo:"#3100"}).expect(401)});
   it('protege avisos, troca de senha, exportação LGPD e link administrativo (401 sem login)', async () => {
     const id = '6f1c1b9e-8f0a-4a3e-9d1b-2f6f4f4d9a11';
     for (const path of ['/api/v1/notificacoes', '/api/v1/usuarios/me/dados']) await request(app.getHttpServer()).get(path).expect(401);

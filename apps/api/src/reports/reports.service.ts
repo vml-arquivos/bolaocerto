@@ -1,3 +1,5 @@
+import { universalSearch } from './universal-search';
+import { operationalStages, auditTrail, integrity, responsible, transfers, type Flags } from './integrity';
 import { drawReview } from './draw-review';
 import { routineHealth } from '../common/routine-health';
 import { boletoReview } from '../payments/boleto-review';
@@ -303,6 +305,8 @@ export class ReportsService {
   }
 
   /** Controle de cotas por bolão: vendidas, pagas, aguardando, livres, participantes e receita. */
+  search360(actor:AuthUser,term:unknown,page?:unknown){return universalSearch(this.prisma,actor,term,page)}
+
   async pending(actor: AuthUser) {
     const now = new Date();
     const items: Row[] = [];
@@ -313,22 +317,23 @@ export class ReportsService {
         where: after ? { id: { gt: after } } : {},
         take: 100, orderBy: { id: 'asc' },
         select: {
-          id: true, status: true, registradoEm: true, comprovanteUrl: true, teste: true, arquivadoEm: true,
+          id: true, status: true, registradoEm: true, comprovanteUrl: true, teste: true, arquivadoEm: true, cotasVendidas:true,totalCotas:true,cotasIlimitadas:true,premioTotal:true,
           criadoPor:true, criador:{select:{id:true,papel:true,nome:true,email:true,desativadoEm:true}},
           concurso: { select: { modalidade: true, numeroConcurso: true, cutoffAt: true, dataSorteio: true, fonteSincronizacao: true, especial: true } },
         },
       });
       if (!batch.length) break;
       const ids = batch.map(p => p.id);
+      const flags=new Map<string,Flags>();
       const [states, paid] = await Promise.all([
-        monitorPools(this.prisma, ids, now),
+        monitorPools(this.prisma, ids, now,{pools:batch,flags}),
         this.prisma.cota.groupBy({by:['bolaoId'],where:{bolaoId:{in:ids},status:{in:PAID_STATUSES}},_sum:{quantidade:true}}),
       ]);
       const sold = new Set(paid.filter(x => Number(x._sum.quantidade)>0).map(x => x.bolaoId));
       for (const p of batch) {
         const { jogosCadastrados, provas, comprovantesVisiveis, notasErro, semNota, vencidas, divergencias } = states.get(p.id)!;
         items.push({
-          ...drawReview(p.concurso), id:p.id, status:p.status, modalidade:p.concurso.modalidade, concurso:p.concurso.numeroConcurso,
+          ...flags.get(p.id), ...drawReview(p.concurso), id:p.id, status:p.status, modalidade:p.concurso.modalidade, concurso:p.concurso.numeroConcurso,
           corte:p.concurso.cutoffAt, sorteio:p.concurso.dataSorteio, teste:p.teste, arquivado:Boolean(p.arquivadoEm),
           registrado:Boolean(p.registradoEm)||['registrado','apurado'].includes(p.status),
           comprovanteExterno:Boolean(p.comprovanteUrl), temVenda:sold.has(p.id),
@@ -353,7 +358,8 @@ export class ReportsService {
       ...(query.situacaoBolao?{status:query.situacaoBolao==='andamento'?{in:['rascunho','aberto']}:{notIn:['rascunho','aberto']}}:{}) }, include: { concurso: true, grupo: { select: { nome: true } } }, orderBy: { criadoEm: 'desc' }, take: this.limit(query) > 500 ? 3000 : 300 });
     const ids = pools.map((pool) => pool.id);
     if(selection && selection.length!==ids.length)throw new BadRequestException('A lista mudou. Atualize os bolões antes de exportar.');
-    const monitoring=query.monitor==='1'?await monitorPools(this.prisma,ids,new Date()):null;
+    const flags=new Map<string,Flags>();
+    const monitoring=query.monitor==='1'?await monitorPools(this.prisma,ids,new Date(),{pools,flags}):null;
     const grouped = await this.prisma.cota.groupBy({ by: ['bolaoId', 'status'], where: { bolaoId: { in: ids } }, _sum: { quantidade: true, valorPago: true } });
     const buyers = await this.prisma.cota.findMany({ where: { bolaoId: { in: ids }, status: { in: PAID_STATUSES } }, select: { bolaoId: true, compradorId: true } });
     const buyersByPool = new Map<string, Set<string>>();
@@ -366,7 +372,7 @@ export class ReportsService {
       const waiting = qty([StatusCota.reservada]);
       const unlimited = pool.cotasIlimitadas || pool.totalCotas === null;
       return {
-        ...(monitoring?{...monitoring.get(pool.id),...drawReview(pool.concurso),corte:pool.concurso.cutoffAt,
+        ...(monitoring?{...flags.get(pool.id),...monitoring.get(pool.id),...drawReview(pool.concurso),corte:pool.concurso.cutoffAt,
           registrado:Boolean(pool.registradoEm)||['registrado','apurado'].includes(pool.status),
           comprovanteExterno:Boolean(pool.comprovanteUrl),teste:pool.teste,arquivado:Boolean(pool.arquivadoEm)}:{}),
         codigoBolao: poolCode(pool.id), id: pool.id, status: pool.status, modalidade: pool.concurso.modalidade, concurso: pool.concurso.numeroConcurso, sorteio: pool.concurso.dataSorteio, grupo: pool.grupo.nome,
@@ -468,9 +474,9 @@ export class ReportsService {
   /** Ficha completa do bolão: resumo, jogos e participantes. */
   async poolSheet(id: string, query: ReportQueryDto, admin: AuthUser) {
     const pool = await this.prisma.bolao.findUnique({ where: { id }, include: {
-      concurso: { include: { resultado: { select: { numerosSorteados: true, numerosSegundoSorteio: true } } } },
-      grupo: true, jogos: { orderBy: { ordem: 'asc' } },
-      anexos: { where: { removidoEm: null, cotaId: null, tipo: { in: [...PROOF_TYPES] } }, select: { visivelParticipantes: true } },
+      concurso: { include: { resultado: { select: { numerosSorteados: true, numerosSegundoSorteio: true, apuradoEm:true } } } },
+      criador:{select:{nome:true,email:true,id:true,papel:true}},grupo: true, jogos: { orderBy: { ordem: 'asc' } },
+      anexos: { where: { removidoEm: null, cotaId: null, tipo: { in: [...PROOF_TYPES] } }, select: { visivelParticipantes: true, criadoEm:true } },
     } });
     if (!pool) throw new NotFoundException('Bolão não encontrado.');
     const full = true; // painel exclusivo do administrador: CPF completo, sem máscara
@@ -562,7 +568,19 @@ export class ReportsService {
       { name: 'Resumo', columns: [{ key: 'campo', header: 'Indicador', width: 28 }, { key: 'valor', header: 'Valor', width: 30 }], rows: summaryRows },
       { name: 'Jogos', columns: [{ key: 'codigoBolao', header: 'Código BL', width: 29 }, { key: 'ordem', header: 'Jogo', type: 'int', width: 8 }, { key: 'dezenas', header: 'Dezenas', width: 50 }, { key: 'quantidade', header: 'Qtd. dezenas', type: 'int' }, { key: 'custo', header: 'Custo', type: 'money' }], rows: games },
     ], pdf);
-    return 'json' in delivered ? { resumo: { ...summary, ...drawReview(pool.concurso), cotasLivres: free, percentualVendido: soldPct }, liberacao: { ...gate, interessados: interested }, jogos: games, colunas: sheetColumns, linhas: rows } : delivered;
+    if('buffer' in delivered)await this.audit.record(this.prisma,{entidade:'bolao',entidadeId:id,evento:'bolao.ficha_gerada',atorId:admin.id,payloadDepois:{formato:query.formato??'arquivo'}});
+    if(!('json' in delivered))return delivered;
+    const ids=shares.flatMap(s=>s.pagamento?[s.id,s.pagamento.id]:[s.id]);
+    const missing=await transfers(this.prisma,shares.map(s=>s.id).filter(Boolean));
+    const timeline={
+      atualizadoEm:new Date(),responsavel:responsible(admin,pool.criador),
+      flags:integrity(pool,shares,missing),aprovadoEm:pool.aprovadoEm,liberadoEm:pool.liberadoEm,
+      contador:pool.cotasVendidas,
+      rateioCentavos:paid.reduce((sum,s)=>sum+Math.round(Number(s.valorPremio??0)*100),0),
+      jogosEm:pool.jogos.map(j=>j.criadoEm),anexosEm:pool.anexos?.map(a=>a.criadoEm)??[],
+      etapas:await operationalStages(this.prisma,admin,id),eventos:await auditTrail(this.prisma,admin,id,ids),
+    };
+    return { timeline, resumo: { ...summary, ...drawReview(pool.concurso), cotasLivres: free, percentualVendido: soldPct }, liberacao: { ...gate, interessados: interested }, jogos: games, colunas: sheetColumns, linhas: rows };
   }
 
   /** Comissões por afiliado, com pendente/paga/cancelada. */

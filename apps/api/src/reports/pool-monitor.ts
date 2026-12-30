@@ -1,3 +1,4 @@
+import { integrity, transfers, type Flags } from './integrity';
 import { BadRequestException } from '@nestjs/common';
 import type { PrismaService } from '../common/prisma.service';
 import { PROOF_TYPES } from '../attachments/proof';
@@ -10,7 +11,9 @@ export function selectedPools(value: string) {
   const ids: string[] = [];
   for (let i = 0; i < bytes.length; i += 16) {
     const hex = bytes.toString('hex', i, i + 16);
-    ids.push([hex.slice(0, 8), hex.slice(8, 12), hex.slice(12, 16), hex.slice(16, 20), hex.slice(20)].join('-'));
+    ids.push(
+      [hex.slice(0, 8), hex.slice(8, 12), hex.slice(12, 16), hex.slice(16, 20), hex.slice(20)].join('-'),
+    );
   }
   return [...new Set(ids)];
 }
@@ -30,7 +33,12 @@ export function reconcileRow(
   return null;
 }
 
-export async function monitorPools(db: PrismaService, ids: string[], now: Date) {
+export async function monitorPools(
+  db: PrismaService,
+  ids: string[],
+  now: Date,
+  checks?: { pools: Parameters<typeof integrity>[0][]; flags: Map<string, Flags> },
+) {
   const result = new Map(
     ids.map((id) => [
       id,
@@ -59,19 +67,39 @@ export async function monitorPools(db: PrismaService, ids: string[], now: Date) 
       where,
       select: {
         bolaoId: true,
+        id: true,
+        quantidade: true,
+        valorPremio: true,
         status: true,
         valorPago: true,
         expiraReservaEm: true,
-        pagamento: { select: { status: true, valorBruto: true, notaFiscal: { select: { status: true } } } },
+        pagamento: {
+          select: {
+            status: true,
+            valorBruto: true,
+            pspTransactionId: true,
+            notaFiscal: { select: { status: true } },
+          },
+        },
       },
     }),
   ]);
-  for (const x of games) result.get(x.bolaoId)!.jogosCadastrados = x._count._all;
-  for (const x of proofs) if (x.bolaoId) {
-    const entry = result.get(x.bolaoId)!;
-    entry.provas += x._count._all;
-    if (x.visivelParticipantes) entry.comprovantesVisiveis += x._count._all;
+  if (checks) {
+    const byPool = new Map<string, typeof shares>();
+    for (const s of shares) {
+      if (!byPool.has(s.bolaoId)) byPool.set(s.bolaoId, []);
+      byPool.get(s.bolaoId)!.push(s);
+    }
+    const missing = await transfers(db, shares.map((s) => s.id).filter(Boolean));
+    for (const p of checks.pools) checks.flags.set(p.id, integrity(p, byPool.get(p.id) ?? [], missing));
   }
+  for (const x of games) result.get(x.bolaoId)!.jogosCadastrados = x._count._all;
+  for (const x of proofs)
+    if (x.bolaoId) {
+      const entry = result.get(x.bolaoId)!;
+      entry.provas += x._count._all;
+      if (x.visivelParticipantes) entry.comprovantesVisiveis += x._count._all;
+    }
   for (const x of shares) {
     const state = result.get(x.bolaoId)!;
     const pay = x.pagamento;
