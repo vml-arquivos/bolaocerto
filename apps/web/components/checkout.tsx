@@ -1,4 +1,5 @@
 'use client';
+import { boletoState } from '../lib/boleto-state';
 import { WhatsappJoin } from './community-link';
 import Link from 'next/link';
 import { useCallback, useEffect, useMemo, useRef, useState } from 'react';
@@ -7,7 +8,7 @@ import { AvisoNaoRegistra } from './aviso-nao-registra';
 import { PixQr } from './pix-qr';
 
 type Payment = {
-  status: string; metodo?: string; valorBruto?: string; vencimentoEm?: string | null;
+  status: string; statusCota?:string; metodo?: string; valorBruto?: string; vencimentoEm?: string | null;
   qrCodePix?: string | null; linhaDigitavel?: string | null; boletoUrl?: string | null; checkoutUrl?: string | null;
 };
 type Summary = { voltar?: string; titulo?: string; quantidade?: number; titular?: string };
@@ -144,6 +145,7 @@ export function Checkout({ shareId, voltar }: { shareId: string; voltar?: string
   const method = payment?.metodo;
   const isBoleto = method === 'boleto';
   const isCard = method === 'cartao';
+  const slipNotice=payment?boletoState(payment,Date.now()):null;
   const failed = payment?.status === 'falhou' || payment?.status === 'estornado';
   const expired = Boolean(countdown && countdown.left === 0 && !isBoleto);
 
@@ -151,7 +153,7 @@ export function Checkout({ shareId, voltar }: { shareId: string; voltar?: string
     <div className="checkout-head">
       <Link className="checkout-back" href={back}>← Voltar ao bolão</Link>
       <span className="overline">Pagamento seguro</span>
-      <h1>{paid ? 'Pagamento confirmado' : failed ? 'Cobrança encerrada' : isCard ? 'Pague no cartão' : isBoleto ? 'Pague o boleto' : 'Pague com Pix'}</h1>
+      <h1>{paid ? 'Pagamento confirmado' : failed ? 'Cobrança encerrada' : slipNotice ? 'Conferir boleto' : isCard ? 'Pague no cartão' : isBoleto ? 'Pague o boleto' : 'Pague com Pix'}</h1>
       {summary.titulo && <p className="muted">{summary.titulo}{summary.quantidade ? ` · ${summary.quantidade} ${summary.quantidade === 1 ? 'cota' : 'cotas'}` : ''}{summary.titular ? ` · titular ${summary.titular}` : ''}</p>}
     </div>
 
@@ -173,11 +175,17 @@ export function Checkout({ shareId, voltar }: { shareId: string; voltar?: string
 
     {payment && failed && <div className="checkout-card checkout-state is-error" role="alert">
       <strong>Esta cobrança foi encerrada.</strong>
-      <p>A reserva não está mais ativa. Volte ao bolão e reserve novamente para participar.</p>
+      <p>{isBoleto?'Se já pagou, confira a situação em Minhas cotas e fale com a equipe antes de fazer uma nova reserva.':'A reserva não está mais ativa. Volte ao bolão e reserve novamente para participar.'}</p>
       <Link className="button button-primary" href={back}>Voltar ao bolão</Link>
     </div>}
 
-    {payment && !paid && !failed && <div className="checkout-grid">
+    {slipNotice&&<div className="checkout-card checkout-state" role="status"><strong>{slipNotice}</strong>
+      <p>Se já pagou, aguarde a confirmação e evite repetir o pagamento. A consulta continua automaticamente. Se a situação persistir, procure a equipe.</p>
+      <button type="button" className="button button-secondary" onClick={()=>void load()}>Consultar situação</button>
+      <Link className="checkout-link" href="/minha-conta">Ver minhas cotas</Link>
+      {payment?.statusCota==='reservada'&&<CancelPurchase shareId={shareId} back={back}/>}
+    </div>}
+    {payment && !paid && !failed && !slipNotice && <div className="checkout-grid">
       <section className="checkout-card checkout-pay" aria-label="Pagamento">
         {payment.valorBruto && <div className="checkout-amount"><span>Valor a pagar</span><strong>{money(payment.valorBruto)}</strong></div>}
         <WalletPay shareId={shareId} valorBruto={payment.valorBruto} onPaid={() => void load()} />
@@ -214,6 +222,11 @@ export function Checkout({ shareId, voltar }: { shareId: string; voltar?: string
         <h2>{isCard ? 'Como funciona' : 'Como pagar'}</h2>
         {isCard
           ? <ol className="checkout-steps"><li>Toque em <b>Pagar no cartão</b>.</li><li>Informe os dados do cartão na página do Mercado Pago.</li><li>Pronto: você volta para esta tela e a cota é confirmada.</li></ol>
+          : isBoleto ? <ol className="checkout-steps">
+            <li>{payment.linhaDigitavel?'Copie a linha digitável e escolha pagar boleto no seu banco.':payment.boletoUrl?'Abra o boleto e use o código de barras no banco.':'Use o Pix do boleto no aplicativo do seu banco.'}</li>
+            <li>Confira o beneficiário, o valor e o vencimento.</li>
+            <li>Use somente uma forma de pagamento. Se já pagou, aguarde a confirmação.</li>
+          </ol>
           : <ol className="checkout-steps"><li>Abra o app do seu banco e vá em <b>Pix</b>.</li><li>Escolha <b>Ler QR Code</b> ou <b>Pix Copia e Cola</b>.</li><li>Confira o valor e confirme. A cota é garantida na hora.</li></ol>}
         <p className="checkout-safe">Ambiente seguro. Pagamentos confirmados automaticamente.</p>
         <Link className="checkout-link" href={back}>Voltar ao bolão (a reserva continua)</Link>

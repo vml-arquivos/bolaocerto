@@ -1,3 +1,4 @@
+import { boletoReview } from '../payments/boleto-review';
 import { canManage } from '../admin/superadmin';
 import { monitorPools, reconcileRow, selectedPools } from './pool-monitor';
 import { PROOF_TYPES } from '../attachments/proof';
@@ -612,12 +613,15 @@ export class ReportsService {
       orderBy: { criadoEm: 'desc' },
       take: this.limit(query),
     });
+    const reviews=await boletoReview(this.prisma,items);
     const rows: Row[] = items.map((item) => {
       const confirmed = item.status === StatusPagamento.confirmado;
       const commission = item.cota.comissao && item.cota.comissao.status !== StatusComissao.cancelada ? Number(item.cota.comissao.valor) : 0;
       return {
         criadoEm: item.criadoEm,
         cotaId:item.cotaId, pagamentoId:item.id, comprador:item.cota.comprador.nome, confirmadoEm: item.confirmadoEm,
+        ...reviews.get(item.id), reservaAte:item.cota.expiraReservaEm,
+        recebido:confirmed?Number(item.valorBruto):0,
         participante: item.cota.titularNome,
         cpf: full ? formatCpf(item.cota.titularCpf) : maskCpf(item.cota.titularCpf),
         email: item.cota.comprador.email,
@@ -656,6 +660,10 @@ export class ReportsService {
       { key: 'status', header: 'Pagamento' }, { key: 'statusCota', header: 'Cota' },
       { key: 'valorBruto', header: 'Valor bruto', type: 'money' }, { key: 'custoBilhete', header: 'Custo dos jogos', type: 'money' }, { key: 'taxaAdmin', header: 'Taxa de administração', type: 'money' },
       { key: 'comissao', header: 'Comissão', type: 'money' }, { key: 'resultadoPlataforma', header: 'Resultado da plataforma', type: 'money' },
+      { key:'recebido',header:'Recebido',type:'money' },
+      { key:'situacaoBoleto',header:'Situação do boleto',width:32 },
+      { key:'reservaAte',header:'Prazo da reserva',type:'date' },
+      { key:'expiradaEm',header:'Expiração registrada',type:'date' },
       { key: 'vencimento', header: 'Vencimento', type: 'date' }, { key: 'notaFiscal', header: 'Nota fiscal' }, { key: 'numeroNota', header: 'Nº da nota', width: 14 }, { key: 'observacao', header: 'Observação', width: 30 },
     ];
     const confirmedRows = rows.filter((row) => row.status === 'confirmado');
@@ -670,7 +678,8 @@ export class ReportsService {
         { label: 'Taxa de administração', value: brl(sumOf(confirmedRows, 'taxaAdmin')) },
         { label: 'Resultado da plataforma', value: brl(sumOf(confirmedRows, 'resultadoPlataforma')), hint: 'taxa menos comissões' },
       ],
-      sections: [{ title: 'Pagamentos', columns: pick(columns, ['codigoBolao', 'confirmadoEm', 'participante', 'modalidade', 'concurso', 'metodo', 'status', 'valorBruto', 'custoBilhete', 'taxaAdmin', 'comissao', 'resultadoPlataforma', 'notaFiscal'], ['valorBruto', 'custoBilhete', 'taxaAdmin', 'comissao', 'resultadoPlataforma']), rows }],
+      sections: [{ title: 'Pagamentos', columns: pick(columns, ['codigoBolao', 'confirmadoEm', 'participante', 'modalidade', 'concurso', 'metodo', 'status', 'valorBruto', 'custoBilhete', 'taxaAdmin', 'comissao', 'resultadoPlataforma', 'notaFiscal'], ['custoBilhete', 'taxaAdmin', 'comissao', 'resultadoPlataforma']), rows },
+        ...(reviews.size ? [{ title: 'Conferência de boletos', columns:pick(columns,['codigoBolao','criadoEm','vencimento','expiradaEm','status','situacaoBoleto','valorBruto','recebido'],['recebido']), rows:rows.filter(r=>r.metodo==='boleto') }] : [])],
     };
     const delivered = await this.deliver(admin, 'pagamentos', query, 'pagamentos-bolao-livre', [{ name: 'Pagamentos', columns, rows }], pdf);
     return 'json' in delivered ? { colunas: columns, linhas: rows, total: rows.length } : delivered;

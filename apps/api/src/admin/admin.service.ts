@@ -1,3 +1,4 @@
+import { boletoReview } from '../payments/boleto-review';
 import { HistoryQueryDto } from './admin.dto';
 import { readHistory, readPanel, requireOwner } from './history';
 import { poolCodeRange, receiptRange } from '../pools/pool-code';
@@ -442,7 +443,7 @@ export class AdminService {
       ...(/^[0-9a-f]{8}-(?:[0-9a-f]{4}-){3}[0-9a-f]{12}$/i.test(term) ? [{id:term},{cotaId:term}] : []),
       { pspTransactionId: { contains: term } },
     ] } : {};
-    const where: Prisma.PagamentoWhereInput = { ...(query.status ? { status: query.status as StatusPagamento } : {}), ...(Object.keys(this.dateRange({ de: query.de, ate: query.ate })).length ? { criadoEm: this.dateRange({ de: query.de, ate: query.ate }) } : {}), ...search };
+    const where: Prisma.PagamentoWhereInput = { ...(query.metodo ? {metodo:query.metodo} : {}), ...(query.status ? { status: query.status as StatusPagamento } : {}), ...(Object.keys(this.dateRange({ de: query.de, ate: query.ate })).length ? { criadoEm: this.dateRange({ de: query.de, ate: query.ate }) } : {}), ...search };
     // Totais do período e da busca, por situação (não dependem da página nem do filtro de status).
     const summaryWhere: Prisma.PagamentoWhereInput = { ...where, status: undefined };
     const summary = this.prisma.pagamento.groupBy({ by: ['status'], where: summaryWhere, _count: { _all: true }, _sum: { valorBruto: true, valorTaxaAdmin: true, valorComissaoAfiliado: true } })
@@ -453,7 +454,8 @@ export class AdminService {
       this.prisma.pagamento.count({ where }),
     ]);
     const resumo = await summary;
-    return { resumo, items: items.map((payment) => ({ ...payment, valorBruto: payment.valorBruto.toFixed(2), valorTaxaAdmin: payment.valorTaxaAdmin.toFixed(2), valorComissaoAfiliado: payment.valorComissaoAfiliado.toFixed(2), valorCustoBilhete: payment.valorCustoBilhete.toFixed(2) })), pagination: { page, pageSize, total, pages: Math.ceil(total / pageSize) } };
+    const reviews = await boletoReview(this.prisma,items);
+    return { resumo, items: items.map((payment) => ({ ...payment, ...reviews.get(payment.id), valorBruto: payment.valorBruto.toFixed(2), valorTaxaAdmin: payment.valorTaxaAdmin.toFixed(2), valorComissaoAfiliado: payment.valorComissaoAfiliado.toFixed(2), valorCustoBilhete: payment.valorCustoBilhete.toFixed(2) })), pagination: { page, pageSize, total, pages: Math.ceil(total / pageSize) } };
   }
 
   /** Quantos cotistas cada afiliado tem: indicados pelo link, quem comprou cota por ele e membros dos grupos dele (sem repetir). */

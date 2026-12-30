@@ -1,11 +1,12 @@
 'use client';
 
+import { boletoState } from '../lib/boleto-state';
 import { PixQr } from './pix-qr';
 import { useCallback, useEffect, useState } from 'react';
 import { money } from '../lib/domain';
 
 export type PaymentView = {
-  status: string; metodo?: string; qrCodePix?: string | null; qrCodeUrl?: string | null; linhaDigitavel?: string | null; boletoUrl?: string | null; checkoutUrl?: string | null;
+  status: string; statusCota?:string; metodo?: string; qrCodePix?: string | null; qrCodeUrl?: string | null; linhaDigitavel?: string | null; boletoUrl?: string | null; checkoutUrl?: string | null;
   vencimentoEm?: string | null; valorBruto?: string;
 };
 
@@ -41,7 +42,9 @@ export function PaymentInstructions({ shareId, payment, onPaid }: { shareId: str
   }, [current.status, refresh]);
 
   if (current.status === 'confirmado') return <div className="form-message form-success" role="status"><strong>Pagamento confirmado!</strong> Sua cota está garantida.</div>;
-  if (current.status === 'falhou' || current.status === 'estornado') return <div className="form-message form-error" role="alert">Esta cobrança foi cancelada. Faça uma nova reserva para participar.</div>;
+  if (current.status === 'falhou' || current.status === 'estornado') return <div className="form-message form-error" role="alert">Esta cobrança foi encerrada. Se já pagou, fale com a equipe antes de reservar novamente.</div>;
+  const notice=boletoState(current,Date.now());
+  if(notice)return <div className="form-message" role="status"><strong>{notice}</strong><p>Se já pagou, aguarde a confirmação. Não repita o pagamento.</p><button type="button" className="button button-secondary" onClick={()=>void refresh()}>Consultar situação</button></div>;
   const isBoleto = current.metodo === 'boleto';
   const isCard = current.metodo === 'cartao';
   return <div className="payment-instructions" style={{ display: 'grid', gap: 12 }}>

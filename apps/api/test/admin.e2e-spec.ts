@@ -21,7 +21,9 @@ const adminService = {
   syncLotteries: jest.fn().mockResolvedValue({ ok: true }),
 };
 
-@Module({ controllers: [AdminController], providers: [{ provide: AdminService, useValue: adminService }, { provide: JwtAuthGuard, useValue: { canActivate: () => true } }, { provide: RolesGuard, useValue: { canActivate: () => true } }] })
+import { ShareSaleTransferService } from '../src/admin/share-sale-transfer.service';
+
+@Module({ controllers: [AdminController], providers: [{provide:ShareSaleTransferService,useValue:{transfer:jest.fn()}}, { provide: AdminService, useValue: adminService }, { provide: JwtAuthGuard, useValue: { canActivate: () => true } }, { provide: RolesGuard, useValue: { canActivate: () => true } }] })
 class AdminE2eModule {}
 
 describe('Admin HTTP contract (e2e)', () => {
@@ -39,6 +41,12 @@ describe('Admin HTTP contract (e2e)', () => {
   });
 
   afterAll(async () => { if (app) await app.close(); });
+
+  it('aceita filtro de boleto e rejeita forma desconhecida', async () => {
+    await request(app.getHttpServer()).get('/admin/recebimentos?metodo=boleto&status=falhou&page=1&pageSize=50').expect(200);
+    expect(adminService.listPayments).toHaveBeenCalledWith(expect.objectContaining({metodo:'boleto',status:'falhou'}));
+    await request(app.getHttpServer()).get('/admin/recebimentos?metodo=invalido').expect(400);
+  });
 
   it('expõe dashboard e listagens administrativas com resposta JSON', async () => {
     await request(app.getHttpServer()).get('/admin/dashboard').expect(200).expect(({ body }) => expect(body.kpis.usuarios).toBe(2));

@@ -89,6 +89,9 @@ export function SaleReview({
     p.status ??
     row.statusPagamento ??
     (kind === 'receipt' ? 'confirmado' : kind === 'invoice' ? undefined : row.status);
+  const slip=(p.metodo??row.metodo)==='boleto';
+  const due=p.vencimentoEm??row.vencimento;
+  const deadline=c.expiraReservaEm??row.reservaAte;
   const amount = p.valorBruto ?? row.valorNota ?? row.valorBruto ?? row.valorTotal ?? row.valor;
   const name = c.comprador?.nome ?? row.comprador;
   return (
@@ -117,7 +120,11 @@ export function SaleReview({
                 Pagamento: status,
                 Forma: p.metodo ?? row.metodo,
                 Valor: amount == null ? undefined : money(amount),
-                'Reserva até': c.expiraReservaEm ? dateTime(c.expiraReservaEm) : undefined,
+                'Reserva até': deadline ? dateTime(deadline) : undefined,
+                'Vencimento do boleto': slip&&due?dateTime(due):undefined,
+                'Conferência do boleto': row.situacaoBoleto,
+                'Expiração registrada': row.expiradaEm?dateTime(row.expiradaEm):undefined,
+                'Provedor': p.pspProvedor??row.provedor,
                 'Data de criação': row.criadoEm ? dateTime(row.criadoEm) : undefined,
                 'Pago em':
                   (p.confirmadoEm ?? row.pagoEm ?? row.confirmadoEm)
@@ -132,6 +139,7 @@ export function SaleReview({
               }}
             />
           )}
+          {slip&&status!=='confirmado'&&status!=='estornado'&&<p>Confira a baixa no provedor pelo ID da transação antes de emitir outra cobrança. A expiração da reserva, sozinha, não comprova rejeição pelo banco.</p>}
           {admin && pid && (
             <a className="admin-button" href={'/admin?view=auditoria&registro=' + pid}>
               Histórico do pagamento

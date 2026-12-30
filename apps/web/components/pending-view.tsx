@@ -68,13 +68,7 @@ export function PendingView({ compact = false }: { compact?: boolean }) {
     setCategory('');
     setPriority(-1);
   };
-  const jobs = (data?.items ?? [])
-    .filter(
-      (p) =>
-        (scope === 'todos' ||
-          (scope === 'reais' ? !p.teste && !p.arquivado : scope === 'teste' ? p.teste : p.arquivado)) &&
-        matchesSheet(term, [p.id, poolCode(p.id), p.concurso, p.modalidade, modalityNames[p.modalidade]]),
-    )
+  const allJobs = (data?.items ?? [])
     .flatMap((p) =>
       classify({ ...p, cotasPagas: p.temVenda ? 1 : 0 }, Date.parse(data!.atualizadoEm)).map((reason) => ({
         ...reason,
@@ -88,6 +82,10 @@ export function PendingView({ compact = false }: { compact?: boolean }) {
         Date.parse(a.p.corte) - Date.parse(b.p.corte) ||
         a.p.id.localeCompare(b.p.id),
     );
+  const teamUrgent = allJobs.filter(j=>j.priority===0);
+  const jobs=allJobs.filter(({p})=>
+    (scope==='todos'||(scope==='reais'?!p.teste&&!p.arquivado:scope==='teste'?p.teste:p.arquivado))&&
+    matchesSheet(term,[p.id,poolCode(p.id),p.concurso,p.modalidade,modalityNames[p.modalidade]]));
   const own = jobs.filter((j) => j.p.minha);
   if (compact) {
     const first = jobs[0];
@@ -108,7 +106,7 @@ export function PendingView({ compact = false }: { compact?: boolean }) {
             <small>
               {poolCode(first.p.id)} · {first.label}
               {own.length ? ' · ' + jobs.length + ' no total' : ''}
-              {urgent ? ' · ' + urgent + ' urgente(s)' : ''}
+              {urgent ? ' · ' + urgent + ' urgente(s) na equipe' : ''}
             </small>
           )}
         </div>
@@ -136,6 +134,10 @@ export function PendingView({ compact = false }: { compact?: boolean }) {
       {data && (
         <section className={css.panel} aria-label="Pendências da equipe">
           <h2>O que fazer agora</h2>
+          {teamUrgent.length>0&&<button className={css.callout} data-urgent="true" onClick={()=>{reset();setPriority(0)}}>
+            <span aria-hidden="true">!</span><div><strong>Urgências da equipe · {teamUrgent.length}</strong>
+            <small>{poolCode(teamUrgent[0]!.p.id)} · {teamUrgent[0]!.label}</small></div><b>Ver urgências ›</b>
+          </button>}
           <div className={css.bar}>
             <button aria-pressed={!mine} onClick={() => setMine(false)}>
               Toda a equipe <b>{jobs.length}</b>

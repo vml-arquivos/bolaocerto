@@ -148,6 +148,10 @@ export class UpdateAffiliateNetworkDto {
 
 export class AdminListQueryDto {
   @IsOptional()
+  @IsIn(['pix','boleto','cartao','pix_automatico','manual'])
+  metodo?: 'pix'|'boleto'|'cartao'|'pix_automatico'|'manual';
+
+  @IsOptional()
   @IsInt()
   @Min(1)
   page?: number;

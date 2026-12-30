@@ -227,9 +227,9 @@ export class PaymentsService {
 
   /** Retorna a cobrança ativa de uma cota do próprio usuário (reexibir Pix/boleto). */
   async getForShare(shareId: string, user: AuthUser) {
-    const payment = await this.prisma.pagamento.findFirst({ where: { cotaId: shareId, cota: { compradorId: user.id } } });
+    const payment = await this.prisma.pagamento.findFirst({ where: { cotaId: shareId, cota: { compradorId: user.id } }, include:{cota:{select:{status:true}}} });
     if (!payment) throw new NotFoundException('Esta cota ainda não possui cobrança.');
-    return this.toPublicPayment(payment);
+    return {...this.toPublicPayment(payment),statusCota:payment.cota?.status};
   }
 
   /* ------------------------------------------------------------------ */

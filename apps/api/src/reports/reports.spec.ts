@@ -217,3 +217,18 @@ describe('Prévia e filtros dos relatórios V117',()=>{
    for(const [params] of findMany.mock.calls)expect(params.where.status.notIn).toEqual(['rascunho','aberto']);
  });
 });
+
+describe('Conferência de boletos V121',()=>{
+ it.each(['pdf','xlsx','csv'] as const)('separa cobrado e recebido em %s',async formato=>{
+  const data=paymentRow({metodo:'boleto',cotaId:'abc',status:'falhou',confirmadoEm:null,cota:{...paymentRow().cota,status:'cancelada'}});
+  const prisma={pagamento:{findMany:jest.fn().mockResolvedValue([data])},auditoriaEvento:{findMany:jest.fn().mockResolvedValue([{entidadeId:'abc',criadoEm:new Date('2026-10-03')}])}};
+  const reports=new ReportsService(prisma as never,{record:jest.fn()} as never);
+  const r=await reports.payments({formato,previa:'1',metodo:'boleto'},admin);
+  if(!('preview' in r))throw Error('Prévia ausente');
+  const last=r.sections[r.sections.length-1]!;
+  expect(last.rows[0]).toMatchObject({situacaoBoleto:'Reserva expirada',valorBruto:100,recebido:0,status:'falhou'});
+  const file=await reports.payments({formato,metodo:'boleto'},admin);
+  expect(file).toHaveProperty('buffer');
+  expect(prisma.pagamento.findMany.mock.calls[0][0]).toEqual(prisma.pagamento.findMany.mock.calls[1][0]);
+ });
+});
