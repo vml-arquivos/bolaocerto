@@ -10,6 +10,7 @@ import {
   fetchCaixaContest,
   MODALIDADES_LOTERIA,
   parseCaixaDate,
+  preserveFestivalSchedule,
   resolveCaixaTimeout,
   adoptProvisionalContests,
   ensureUpcomingContests,
@@ -75,6 +76,10 @@ async function syncOnce(): Promise<void> {
         // Concurso de festa criado antes do número oficial (ex.: Mega da Virada) vira o concurso oficial da mesma data.
         await adoptProvisionalContests(tx as unknown as FestaTx, modality, currentNumber, currentDrawDate);
         await adoptProvisionalContests(tx as unknown as FestaTx, modality, nextNumber, nextDrawDate);
+        const previous = await tx.concurso.findUnique({
+        where: { modalidade_numeroConcurso: { modalidade: modality, numeroConcurso: currentNumber } },
+        select: { especial: true, dataSorteio: true },
+      });
         const currentContest = await tx.concurso.upsert({
           where: { modalidade_numeroConcurso: { modalidade: modality, numeroConcurso: currentNumber } },
           create: {
@@ -88,8 +93,7 @@ async function syncOnce(): Promise<void> {
             fonteSincronizacao: source,
           },
           update: {
-            dataSorteio: currentDrawDate,
-            cutoffAt: currentCutoffAt,
+            ...(preserveFestivalSchedule(previous, currentDrawDate) ? {} : { dataSorteio: currentDrawDate, cutoffAt: currentCutoffAt }),
             valorEstimadoPremio: null,
             acumulado: Boolean(payload.acumulado),
             ...(numbers.length > 0 ? { status: 'apurado' } : {}),
@@ -108,6 +112,10 @@ async function syncOnce(): Promise<void> {
           });
         }
 
+        const existingNext = await tx.concurso.findUnique({
+          where: { modalidade_numeroConcurso: { modalidade: modality, numeroConcurso: nextNumber } },
+          select: { especial: true, dataSorteio: true },
+        });
         await tx.concurso.upsert({
           where: { modalidade_numeroConcurso: { modalidade: modality, numeroConcurso: nextNumber } },
           create: {
@@ -121,8 +129,7 @@ async function syncOnce(): Promise<void> {
             fonteSincronizacao: source,
           },
           update: {
-            dataSorteio: nextDrawDate,
-            cutoffAt: nextCutoffAt,
+            ...(preserveFestivalSchedule(existingNext, nextDrawDate) ? {} : { dataSorteio: nextDrawDate, cutoffAt: nextCutoffAt }),
             valorEstimadoPremio: nextEstimatedPrize,
             acumulado: Boolean(payload.acumulado),
             fonteSincronizacao: source,

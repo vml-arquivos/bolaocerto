@@ -54,6 +54,7 @@ const ROUTES: RouteRule[] = [
   R('admin/relatorios', ['relatorios', 'financeiro', 'notas-fiscais', 'comissoes']),
   R('admin/downloads', ['relatorios', 'notas-fiscais', 'financeiro', 'cotas']),
   R('admin/estatisticas', ['visao-geral', 'relatorios', 'concursos', 'boloes']),
+  R('admin/concursos/integridade', ['concursos'], ['concursos']),
   R('admin/concursos', ['concursos', 'boloes', 'visao-geral', 'relatorios', 'financeiro', 'operacao', 'cotas'], ['concursos', 'boloes']),
   R('admin/boloes', ['boloes', 'cotas', 'crm', 'comunicados', 'relatorios', 'financeiro', 'notas-fiscais', 'operacao', 'visao-geral'], ['boloes']),
   R('admin/numeros', ['boloes'], ['boloes']),

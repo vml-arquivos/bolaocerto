@@ -129,3 +129,8 @@ export async function adoptProvisionalContests(tx: FestaTx, modalidade: string, 
   }
   return adopted;
 }
+
+/** Uma importação do mesmo dia não deve apagar a hora e o corte de uma festa. */
+export function preserveFestivalSchedule(current: { especial: string | null; dataSorteio: Date } | null, incoming: Date) {
+  return Boolean(current?.especial && brazilDayKey(current.dataSorteio) === brazilDayKey(incoming));
+}

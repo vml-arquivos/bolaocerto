@@ -13,6 +13,7 @@ import {
   ModalidadeLoteria,
   normalizeCaixaContestPayload,
   parseCaixaDate,
+  preserveFestivalSchedule,
   resolveCaixaTimeout,
   adoptProvisionalContests,
   FestaTx,
@@ -265,6 +266,10 @@ export class LotteriesService {
       // Concurso de festa criado antes do número oficial (ex.: Mega da Virada) vira o concurso oficial da mesma data.
       await adoptProvisionalContests(tx as unknown as FestaTx, modalidade, payload.numero!, currentDrawDate);
       await adoptProvisionalContests(tx as unknown as FestaTx, modalidade, payload.numeroConcursoProximo!, nextDrawDate);
+      const previous = await tx.concurso.findUnique({
+        where: { modalidade_numeroConcurso: { modalidade: modalidade, numeroConcurso: payload.numero! } },
+        select: { especial: true, dataSorteio: true },
+      });
       const currentContest = await tx.concurso.upsert({
         where: { modalidade_numeroConcurso: { modalidade, numeroConcurso: payload.numero! } },
         create: {
@@ -278,8 +283,7 @@ export class LotteriesService {
           fonteSincronizacao: source,
         },
         update: {
-          dataSorteio: currentDrawDate,
-          cutoffAt: currentCutoffAt,
+          ...(preserveFestivalSchedule(previous, currentDrawDate) ? {} : { dataSorteio: currentDrawDate, cutoffAt: currentCutoffAt }),
           acumulado: Boolean(payload.acumulado),
           ...(numbers.length > 0 ? { status: 'apurado' } : {}),
           fonteSincronizacao: source,
@@ -298,7 +302,7 @@ export class LotteriesService {
 
       // Concurso de festa com hora definida (ex.: 10:00): a CAIXA só informa o dia, então mantemos a hora e o corte já gravados.
       const existingNext = await tx.concurso.findUnique({ where: { modalidade_numeroConcurso: { modalidade, numeroConcurso: payload.numeroConcursoProximo! } } });
-      const keepSpecialTime = Boolean(existingNext?.especial) && brazilDayKey(existingNext!.dataSorteio) === brazilDayKey(nextDrawDate);
+      const keepSpecialTime = preserveFestivalSchedule(existingNext, nextDrawDate);
       await tx.concurso.upsert({
         where: { modalidade_numeroConcurso: { modalidade, numeroConcurso: payload.numeroConcursoProximo! } },
         create: {
@@ -351,17 +355,24 @@ export class LotteriesService {
     }
   }
 
-  /**
-   * Situação de cada modalidade: o concurso mais recente que o sistema conhece (sem contar festas) e se ainda está aberto.
-   * Serve para explicar no painel por que uma modalidade está sem concurso aberto (ex.: dia de sorteio, depois do corte).
-   */
+  /** Próximo fechamento entre todos os abertos, incluindo concursos especiais. */
   async situationByModality() {
     await ensureUpcomingContestsSoon(this.prisma, calculateBrazilCutoff);
-    const now = Date.now();
+    const now = new Date();
+    const select = { numeroConcurso: true, numeroDefinido: true, nomeEspecial: true, status: true,
+      dataSorteio: true, cutoffAt: true, sincronizadoEm: true, fonteSincronizacao: true } as const;
     return Promise.all([...MODALIDADES_LOTERIA].map(async (modalidade) => {
-      const latest = await this.prisma.concurso.findFirst({ where: { modalidade, especial: null }, orderBy: { numeroConcurso: 'desc' }, select: { numeroConcurso: true, status: true, dataSorteio: true, cutoffAt: true, sincronizadoEm: true, fonteSincronizacao: true } });
-      const open = Boolean(latest && latest.status === 'aberto' && latest.cutoffAt.getTime() > now);
-      return { modalidade, ultimo: latest ? { numero: latest.numeroConcurso, status: latest.status, previsto: latest.fonteSincronizacao === FONTE_PROJETADA, dataSorteio: latest.dataSorteio, cutoffAt: latest.cutoffAt, sincronizadoEm: latest.sincronizadoEm } : null, aberto: open };
+      const active = await this.prisma.concurso.findFirst({
+        where: { modalidade, status: 'aberto', cutoffAt: { gt: now } },
+        orderBy: [{ cutoffAt: 'asc' }, { numeroConcurso: 'asc' }], select,
+      });
+      const latest = active ?? await this.prisma.concurso.findFirst({
+        where: { modalidade, especial: null }, orderBy: { numeroConcurso: 'desc' }, select,
+      });
+      const open = Boolean(latest && latest.status === 'aberto' && latest.cutoffAt > now);
+      return { modalidade, ultimo: latest ? { numero: latest.numeroConcurso, nome: latest.nomeEspecial,
+        numeroDefinido: latest.numeroDefinido, status: latest.status, previsto: latest.fonteSincronizacao === FONTE_PROJETADA,
+        dataSorteio: latest.dataSorteio, cutoffAt: latest.cutoffAt, sincronizadoEm: latest.sincronizadoEm } : null, aberto: open };
     }));
   }
 

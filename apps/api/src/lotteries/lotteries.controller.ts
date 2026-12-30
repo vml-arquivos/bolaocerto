@@ -1,4 +1,5 @@
-import { Body, Controller, Delete, Get, Param, Patch, Post, Query, UseGuards } from '@nestjs/common';
+import { ContestIntegrity, ApplyScheduleDto } from './contest-integrity';
+import { Header, ParseUUIDPipe, Body, Controller, Delete, Get, Param, Patch, Post, Query, UseGuards } from '@nestjs/common';
 import { CurrentUser, Roles } from '../auth/auth.decorators';
 import { AuthUser } from '../auth/auth.utils';
 import { JwtAuthGuard } from '../auth/jwt-auth.guard';
@@ -8,7 +9,30 @@ import { LotteriesService } from './lotteries.service';
 
 @Controller()
 export class LotteriesController {
-  constructor(private readonly lotteries: LotteriesService) {}
+  constructor(private readonly lotteries: LotteriesService, private readonly integrity: ContestIntegrity) {}
+
+  @Get('admin/concursos/integridade')
+  @Header('Cache-Control','no-store')
+  @UseGuards(JwtAuthGuard, RolesGuard)
+  @Roles('admin')
+  integrityList(@CurrentUser() actor: AuthUser) {
+    return this.integrity.list(actor);
+  }
+
+  @Get('admin/concursos/integridade/:id')
+  @Header('Cache-Control','no-store')
+  @UseGuards(JwtAuthGuard, RolesGuard)
+  @Roles('admin')
+  preview(@Param('id',ParseUUIDPipe) id:string) {
+    return this.integrity.inspect(id);
+  }
+
+  @Post('admin/concursos/integridade/:id')
+  @UseGuards(JwtAuthGuard, RolesGuard)
+  @Roles('admin')
+  apply(@Param('id',ParseUUIDPipe) id:string,@Body() dto: ApplyScheduleDto,@CurrentUser() actor: AuthUser) {
+    return this.integrity.apply(id,dto,actor);
+  }
 
   @Get('concursos')
   list(@Query('modalidade') modalidade?: string, @Query('status') status?: string, @Query('tipo') tipo?: string) {

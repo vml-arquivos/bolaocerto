@@ -65,7 +65,7 @@ export async function readHistory(
  LEFT JOIN afiliados af ON af.id=c.afiliado_referencia_id
  LEFT JOIN usuarios vendedor ON vendedor.id=af.usuario_id
  LEFT JOIN boloes b ON b.id=${pool}
- LEFT JOIN concursos co ON co.id=b.concurso_id
+ LEFT JOIN concursos co ON co.id=CASE WHEN a.entidade='concurso' THEN a.entidade_id ELSE b.concurso_id END
  WHERE ${Prisma.join(conditions, ' AND ')}`;
   const [counts, rows] = await db.$transaction(
     [
