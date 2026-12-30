@@ -1,4 +1,6 @@
 'use client';
+import { NoticeDelay } from './notice-delay';
+import { noticeMarker } from '../lib/notice-delay';
 
 import { useCallback, useEffect, useState } from 'react';
 import { authenticatedFetch } from '../lib/client-api';
@@ -15,7 +17,7 @@ const title = (item: Pending) => `${modalityNames[item.modalidade] ?? item.modal
  * Bolões que a equipe do BL enviou para este afiliado e que ainda esperam o aceite. Ele lê o termo, aceita e o bolão entra
  * no painel para vender. `compact` (na visão geral) só avisa quantos são e leva para a aba Bolões.
  */
-export function AffiliatePendingPools({ compact = false, onAccepted, onOpen }: { compact?: boolean; onAccepted?: () => void; onOpen?: () => void }) {
+export function AffiliatePendingPools({ owner, compact = false, onAccepted, onOpen }: { owner?: string; compact?: boolean; onAccepted?: () => void; onOpen?: () => void }) {
   const [items, setItems] = useState<Pending[]>([]);
   const [term, setTerm] = useState<DistributionTerm | null>(null);
   const [open, setOpen] = useState('');
@@ -41,7 +43,7 @@ export function AffiliatePendingPools({ compact = false, onAccepted, onOpen }: {
   }
 
   if (!items.length && !message) return null;
-  if (compact) return items.length ? <section className="affiliate-pending-banner" role="status"><div><strong>{items.length === 1 ? 'Você tem 1 bolão para aceitar' : `Você tem ${items.length} bolões para aceitar`}</strong><small>A equipe do BL enviou para você vender. Aceite o termo e ele entra no seu painel.</small></div><button type="button" className="button button-primary" onClick={onOpen}>Ver e aceitar</button></section> : null;
+  if (compact) return items.length ? <NoticeDelay owner={owner} group="affiliate" marker={noticeMarker(items.map(item => item.codigo))}><section className="affiliate-pending-banner" role="status"><div><strong>{items.length === 1 ? 'Você tem 1 bolão para aceitar' : `Você tem ${items.length} bolões para aceitar`}</strong><small>A equipe do BL enviou para você vender. Aceite o termo e ele entra no seu painel.</small></div><button type="button" className="button button-primary" onClick={onOpen}>Ver e aceitar</button></section></NoticeDelay> : null;
 
   return <section className="affiliate-table-card affiliate-pending" id="boloes-para-aceitar">
     <div className="affiliate-card-heading"><div><h2>Bolões para aceitar</h2><p>A equipe do BL escolheu você para vender estes bolões. Leia o termo e aceite: o bolão entra no seu painel e as vendas pelo seu link contam para você.</p></div></div>

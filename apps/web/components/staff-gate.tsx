@@ -5,6 +5,8 @@ import { usePathname, useRouter, useSearchParams } from 'next/navigation';
 import { homeForRole, isStaff, roleLabels } from '../lib/roles';
 import { canOpenView, firstOpenView } from '../lib/access';
 
+const StaffIdContext = createContext<string | undefined>(undefined);
+export const useStaffId = () => useContext(StaffIdContext);
 const StaffRoleContext = createContext<'admin' | 'operacao'>('admin');
 export const useStaffRole = () => useContext(StaffRoleContext);
 const SuperAdminContext = createContext(false);
@@ -23,6 +25,7 @@ export function StaffGate({ children }: { children: ReactNode }) {
   const pathname = usePathname();
   const params = useSearchParams();
   const view = params.get('view') || 'visao-geral';
+  const [staffId, setStaffId] = useState<string>();
   const [role, setRole] = useState<string | null>(null);
   const [superadmin, setSuperadmin] = useState(false);
   const [modules, setModules] = useState<string[] | null>(null);
@@ -36,8 +39,8 @@ export function StaffGate({ children }: { children: ReactNode }) {
         if (refresh.ok) response = await fetch('/api/v1/auth/me', { credentials: 'include', cache: 'no-store' });
       }
       if (response.status === 401) { window.location.href = '/admin/entrar'; return; }
-      const user = response.ok ? await response.json() as { papel?: string; superadmin?: boolean; modulos?: string[] | null } : null;
-      if (!off) { setSuperadmin(user?.superadmin === true); setModules(Array.isArray(user?.modulos) ? user!.modulos! : null); setRole(user?.papel ?? 'cotista'); }
+      const user = response.ok ? await response.json() as { id?: string; papel?: string; superadmin?: boolean; modulos?: string[] | null } : null;
+      if (!off) { setStaffId(user?.id); setSuperadmin(user?.superadmin === true); setModules(Array.isArray(user?.modulos) ? user!.modulos! : null); setRole(user?.papel ?? 'cotista'); }
     })().catch(() => { if (!off) setRole('erro'); });
     return () => { off = true; };
   }, []);
@@ -58,5 +61,5 @@ export function StaffGate({ children }: { children: ReactNode }) {
   if (blocked && !landing) return <div className="admin-loading"><div className="notice" role="alert"><strong>Nenhuma função liberada</strong><span>Seu acesso ao painel ainda não tem funções liberadas. Fale com o administrador principal.</span></div></div>;
   if (blocked) return <div className="admin-loading"><p>Esta função não está liberada para você. Abrindo a sua área…</p></div>;
   const canOpen = (target: string) => canOpenView(target, ctx);
-  return <StaffRoleContext.Provider value={role as 'admin' | 'operacao'}><SuperAdminContext.Provider value={superadmin}><CanOpenContext.Provider value={canOpen}>{children}</CanOpenContext.Provider></SuperAdminContext.Provider></StaffRoleContext.Provider>;
+  return <StaffIdContext.Provider value={staffId}><StaffRoleContext.Provider value={role as 'admin' | 'operacao'}><SuperAdminContext.Provider value={superadmin}><CanOpenContext.Provider value={canOpen}>{children}</CanOpenContext.Provider></SuperAdminContext.Provider></StaffRoleContext.Provider></StaffIdContext.Provider>;
 }

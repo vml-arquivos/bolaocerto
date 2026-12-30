@@ -1,0 +1,100 @@
+/* Fichas e visualizadores usam a área útil da janela, inclusive no app instalado. */
+@media screen {
+  :root {
+    --bl-left: env(safe-area-inset-left, 0px);
+    --bl-right: env(safe-area-inset-right, 0px);
+    --bl-top: env(safe-area-inset-top, 0px);
+    --bl-bottom: env(safe-area-inset-bottom, 0px);
+  }
+  .admin-drawer, .pdf-viewer { max-width:100%; max-height:100dvh; }
+  .admin-drawer-head {
+    display:grid;
+    grid-template-columns:auto minmax(0,1fr) auto;
+    grid-template-areas:"back title close" "actions actions actions";
+    gap:0 10px;
+    flex:none;
+    max-height:50dvh;
+    overflow:auto;
+    overscroll-behavior:contain;
+  }
+  .admin-drawer-back { grid-area:back; }
+  .admin-drawer-title { grid-area:title; }
+  .admin-drawer-head .admin-drawer-actions {
+    grid-area:actions; min-width:0; max-width:100%; margin-top:8px;
+    display:flex; flex-wrap:wrap; justify-content:flex-start;
+  }
+  .admin-drawer-head .admin-drawer-actions:empty { display:none; }
+  .admin-drawer-head .admin-drawer-actions > * { min-width:0; max-width:100%; }
+  .admin-drawer-head .admin-drawer-actions :is(button,a) { white-space:normal; overflow-wrap:anywhere; height:auto; }
+  .admin-drawer-head > button[aria-label="Fechar ficha"] { grid-area:close; width:auto; white-space:nowrap; }
+  .admin-app .admin-drawer-head > button, .admin-drawer-head > button, .pdf-viewer-back {
+    min-height:44px; min-width:44px; justify-content:center;
+  }
+  .admin-drawer-body, .pdf-viewer-body { min-height:0; min-width:0; }
+  .admin-drawer-title :is(h2,p) { white-space:normal; overflow-wrap:anywhere; }
+  .admin-modal-backdrop,.share-overlay {
+    padding:calc(12px + var(--bl-top)) calc(12px + var(--bl-right)) calc(12px + var(--bl-bottom)) calc(12px + var(--bl-left));
+    overflow:auto;
+  }
+  .admin-modal,.share-dialog,.level-dialog,.ranking-dialog,.numbers-dialog {
+    min-width:0; max-height:calc(100dvh - 24px - var(--bl-top) - var(--bl-bottom)); overscroll-behavior:contain;
+    overflow-wrap:anywhere;
+  }
+  .admin-modal header, .pdf-viewer-actions { flex-wrap:wrap; }
+  .admin-modal header h2 { min-width:0; flex:1 1 150px; }
+  :where(main,article,section,form,fieldset,figure,details,dialog,.admin-panel,.admin-field,.lot-card,.aff-main,.shell) { min-width:0; }
+  :where(main,article,dialog,.admin-drawer-body) :where(h1,h2,h3,h4,p,dd,figcaption,summary,label) { overflow-wrap:anywhere; }
+  :where(main,form,dialog,.admin-drawer-body) :where(input,textarea,select) { min-width:0; max-width:100%; }
+  :where(main,article,dialog,.admin-drawer-body) :where(img,video,iframe,canvas) { max-width:100%; }
+  .blog-article-body figure, .admin-drawer-body figure { margin-inline:0; }
+  .blog-article-body figure img, .blog-article-cover img, .contracts-id-sides img, .twofa-qr img,
+  .admin-drawer-body img:not(.vitrine-thumb):not([data-nimg]):not(.profile-photo img) {
+    max-width:100%; height:auto; object-fit:contain;
+  }
+  .home-carousel-track { display:grid; grid-template-columns:minmax(0,1fr); }
+  .home-slide.is-active { position:relative; grid-area:1/1; min-width:0; }
+  .home-slide-copy { min-width:0; max-width:100%; overflow-wrap:anywhere; }
+  .home-slide-copy :is(a,button) { max-width:100%; white-space:normal; }
+  .doc-text-preview { white-space:pre-wrap; overflow-wrap:anywhere; }
+}
+@media screen and (max-width: 960px), screen and (display-mode: standalone) {
+  .admin-drawer-head, .admin-drawer-body, .pdf-viewer-bar, .pdf-viewer-body {
+    padding-left:calc(12px + var(--bl-left)); padding-right:calc(12px + var(--bl-right));
+  }
+  .admin-topbar,.admin-main,.aff-main,.aff-topbar,.lot-main,.site-header,.client-app-nav,.aff-bottomnav {
+    padding-left:max(12px,var(--bl-left)); padding-right:max(12px,var(--bl-right));
+  }
+  .admin-topbar { padding-top:var(--bl-top); height:auto; min-height:calc(56px + var(--bl-top)); }
+  .admin-main, .lot-main { padding-bottom:calc(52px + var(--bl-bottom)); }
+  .install-banner,.pwa-update {
+    left:calc(12px + var(--bl-left)); right:calc(12px + var(--bl-right));
+    max-width:calc(100% - 24px - var(--bl-left) - var(--bl-right));
+    overflow:auto; overscroll-behavior:contain; flex-wrap:wrap; overflow-wrap:anywhere;
+  }
+  .install-banner { max-height:calc(100dvh - 106px - var(--bl-top) - var(--bl-bottom)); }
+  .pwa-update > *, .install-banner > * { min-width:0; max-width:100%; }
+  .admin-app :is(.admin-toolbar-filters,.admin-two-col,.admin-kpi-grid,.admin-panel,.bl-sheet) > *,
+  .lot-card > *, .affiliate-card > *, .account-card > * { min-width:0; overflow-wrap:anywhere; }
+  .admin-app .admin-toolbar-filters { grid-template-columns:repeat(2,minmax(0,1fr)); }
+  .aff-bottomnav > *, .client-app-nav > * { min-width:0; overflow-wrap:anywhere; }
+}
+@media screen and (max-width:600px) {
+  .admin-drawer-head { column-gap:7px; }
+  .admin-drawer-head .admin-drawer-title h2 { font-size:15px; }
+  .admin-drawer-head .admin-drawer-actions > :is(a,button) { flex:1 1 auto; min-height:44px; }
+  .pdf-viewer-bar { flex-wrap:wrap; max-height:50dvh; overflow:auto; }
+  .pdf-viewer-actions { width:100%; gap:6px; }
+  .pdf-viewer-actions .pdf-viewer-button { flex:1 1 auto; min-height:44px; }
+  .admin-modal-backdrop { grid-template-columns:minmax(0,1fr); }
+  .admin-modal { max-width:100%; }
+  .admin-drawer-body .admin-kpi strong { overflow-wrap:anywhere; white-space:normal; }
+  .admin-app .admin-drawer-body .admin-two-col { grid-template-columns:minmax(0,1fr); }
+  .home-slide-copy { padding:20px 18px 62px; }
+  .home-slide-value strong { font-size:clamp(1.15rem,6vw,1.6rem); }
+  .blog-article-body :is(pre,table) { display:block; max-width:100%; overflow-x:auto; }
+  .admin-app .admin-field :is(input,textarea,select),.field :is(input,textarea,select) { font-size:16px; }
+}
+@media screen and (max-width:360px) {
+  .admin-app .admin-toolbar-filters { grid-template-columns:minmax(0,1fr); }
+  .admin-app .admin-toolbar-filters > * { grid-column:1; }
+}

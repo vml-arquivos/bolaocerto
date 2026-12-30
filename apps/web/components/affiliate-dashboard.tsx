@@ -121,7 +121,7 @@ export function AffiliateDashboard() {
     {(error || notice) && <div className={`form-message ${error ? 'form-error' : 'form-success'}`} role="status">{error || notice}</div>}
 
     {tab === 'visao' && <AffiliateContractBanner />}
-    {tab === 'visao' && <AffiliatePendingPools compact onOpen={() => setTab('boloes')} />}
+    {tab === 'visao' && <AffiliatePendingPools owner={data?.id} compact onOpen={() => setTab('boloes')} />}
     {tab === 'visao' && <>
       {/* O afiliado só vende: manda o link dos bolões ativos no painel dele. Não gera convite de cadastro nem traz afiliados. */}
       <section className="affiliate-table-card affiliate-sell-links" id="links-de-venda"><div className="affiliate-card-heading"><div><h2>Links dos seus bolões</h2><p>Mande o link do bolão para quem vai comprar. Quem compra pelo seu link fica ligado a você e entra no seu grupo. Sua comissão é {data.comissaoPadraoPct ?? workspace.afiliado.comissaoPadraoPct ?? 0}% da taxa de administração de cada cota paga, definida pela administração do BL no seu contrato.</p></div></div>

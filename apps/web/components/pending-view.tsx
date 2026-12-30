@@ -1,8 +1,10 @@
 'use client';
+import { NoticeDelay } from './notice-delay';
+import { noticeMarker } from '../lib/notice-delay';
 import Link from 'next/link';
 import { useState, useEffect, useCallback, useRef } from 'react';
 import { api, dateTime, modalityNames, type Rec } from './admin-ui';
-import { useCanOpen } from './staff-gate';
+import { useCanOpen, useStaffId } from './staff-gate';
 import { poolCode } from '../lib/pool-code';
 import { actions, classify } from '../lib/monitor';
 import { drawLabel, proofLabel, matchesSheet } from '../lib/pool-sheet';
@@ -40,6 +42,7 @@ export function PendingView({ compact = false }: { compact?: boolean }) {
   const [question,ask]=useState(''),[submitted,submit]=useState('');
   const [mine, setMine] = useState(false);
   const can = useCanOpen();
+  const owner = useStaffId();
   const [data, setData] = useState<Data | null>(null);
   const [busy, setBusy] = useState(true),
     [error, setError] = useState('');
@@ -112,15 +115,17 @@ export function PendingView({ compact = false }: { compact?: boolean }) {
     const first = jobs[0];
     if (!first && !error && !warning) return null;
     const urgent = jobs.filter((j) => j.priority === 0).length;
+    const important = noticeMarker([warning, error, ...teamUrgent.map(j => j.p.id + ':' + j.key + ':' + Boolean(j.p.minha))]);
     return (
-      <Link href="/admin?view=pendencias" className={css.callout} data-urgent={urgent > 0 || !!warning}>
+      <NoticeDelay group="staff" owner={owner} marker={important} urgent={urgent > 0 || !!warning}>
+      <Link href="/admin?view=pendencias"  className={css.callout} data-urgent={urgent > 0 || !!warning}>
         <span aria-hidden="true">!</span>
         <div>
           <strong>
             {error
               ? 'Conferir pendências'
               : !first ? 'Verificar rotinas automáticas' : own.length
-                ? 'Você tem ' + own.length + ' pendência(s)'
+                ? 'Você tem ' + own.length + (own.length === 1 ? ' pendência' : ' pendências')
                 : 'Pendências da equipe · ' + jobs.length}
           </strong>
           {warning && <small>{warning}</small>}
@@ -128,12 +133,13 @@ export function PendingView({ compact = false }: { compact?: boolean }) {
             <small>
               {poolCode(first.p.id)} · {first.label}
               {own.length ? ' · ' + jobs.length + ' no total' : ''}
-              {urgent ? ' · ' + urgent + ' urgente(s) na equipe' : ''}
+              {urgent ? ' · ' + urgent + (urgent === 1 ? ' urgente na equipe' : ' urgentes na equipe') : ''}
             </small>
           )}
         </div>
         <b>Ver pendências ›</b>
       </Link>
+      </NoticeDelay>
     );
   }
   const affected=new Set(jobs.map(j=>j.p.id)).size;

@@ -19,7 +19,7 @@ export function routeByHost(input: { host: string | null; adminHost: string | un
   const path = input.pathname;
   const isAdminPath = path === '/admin' || path.startsWith('/admin/');
   if (host === adminHost) {
-    if (isAdminPath) return { action: 'next' };
+    if (isAdminPath || path === '/offline.html') return { action: 'next' };
     if (ADMIN_HOST_ALLOWED.some((prefix) => path === prefix || path.startsWith(`${prefix}/`))) return { action: 'next' };
     return { action: 'redirect', url: `${proto}://${adminHost}/admin` };
   }

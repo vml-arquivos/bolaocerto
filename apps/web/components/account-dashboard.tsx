@@ -1,4 +1,6 @@
 'use client';
+import { NoticeDelay } from './notice-delay';
+import { noticeMarker } from '../lib/notice-delay';
 import { inPreview, previewNotice } from '../lib/panel-preview';
 import { missingProfile } from '../lib/profile-tasks';
 import taskStyle from './monitor.module.css';
@@ -240,7 +242,7 @@ export function AccountDashboard() {
       <div className="account-top-actions">{user?.papel === 'admin' && <Link className="button button-secondary" href="/admin">Administração</Link>}{user?.papel === 'afiliado' && <Link className="button button-secondary" href="/afiliado">Painel do afiliado</Link>}<button type="button" className="button button-ghost" onClick={() => void logout()}>Sair</button></div>
     </header>
     {error && <p className="notice" role="status">{error} Os dados abaixo são da última consulta concluída.</p>}
-    {!isStaff&&tab!=='conta'&&missing.length>0&&<button type="button" className={taskStyle.callout} onClick={openMyData}><span aria-hidden="true">!</span><div><strong>Complete seu cadastro</strong><small>{missing.join(' · ')}</small></div><b>Ver pendências ›</b></button>}
+    {!isStaff&&tab!=='conta'&&missing.length>0&&<NoticeDelay group="profile" owner={user?.id} marker={noticeMarker(missing)}><button type="button" className={taskStyle.callout} onClick={openMyData}><span aria-hidden="true">!</span><div><strong>Complete seu cadastro</strong><small>{missing.join(' · ')}</small></div><b>Ver pendências ›</b></button></NoticeDelay>}
     <div className="account-stats is-four" aria-label="Resumo">
       <div><small>Investido</small><strong>{money(spent)}</strong></div>
       <div><small>A pagar</small><strong>{awaiting}</strong></div>

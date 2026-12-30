@@ -7,7 +7,7 @@ const source = await readFile(new URL('../public/sw.js', import.meta.url), 'utf8
 function worker() {
   const listeners = {}; const saved = []; const removed = []; let skipped = 0;
   const cache = { addAll: async () => {}, put: async (req) => { saved.push(req.url); }, keys: async () => [], delete: async () => true };
-  const ctx = { URL, Response, self: { location: { origin: 'https://bl.example' }, addEventListener: (name, fn) => { listeners[name] = fn; }, skipWaiting: async () => { skipped++; }, clients: { claim: async () => {} } }, caches: { open: async () => cache, match: async () => undefined, keys: async () => ['other-app-cache', 'bl-static-v1', 'bl-static-v2', 'bl-static-v3'], delete: async key => { removed.push(key); } }, fetch: async () => new Response('network') };
+  const ctx = { URL, Response, self: { location: { origin: 'https://bl.example' }, addEventListener: (name, fn) => { listeners[name] = fn; }, skipWaiting: async () => { skipped++; }, clients: { claim: async () => {} } }, caches: { open: async () => cache, match: async () => undefined, keys: async () => ['other-app-cache', 'bl-static-v1', 'bl-static-v2', 'bl-static-v3', 'bl-static-v4'], delete: async key => { removed.push(key); } }, fetch: async () => new Response('network') };
   vm.runInNewContext(source, ctx);
   async function request(path, method = 'GET', mode = 'cors') {
     let result; const req = { url: 'https://bl.example' + path, method, mode };
@@ -33,7 +33,7 @@ test('updates wait for explicit activation and do not delete other applications 
   const w = worker(); let done;
   w.listeners.install({ waitUntil: p => { done = p; } }); await done; assert.equal(w.skipped(), 0);
   w.listeners.message({ data: { type: 'ACTIVATE_UPDATE' }, waitUntil: p => { done = p; } }); await done; assert.equal(w.skipped(), 1);
-  w.listeners.activate({ waitUntil: p => { done = p; } }); await done; assert.deepEqual(w.removed, ['bl-static-v1', 'bl-static-v2']);
+  w.listeners.activate({ waitUntil: p => { done = p; } }); await done; assert.deepEqual(w.removed, ['bl-static-v1', 'bl-static-v2', 'bl-static-v3']);
 });
 test('only static public assets are stored', async () => {
   const w = worker(); await w.request('/brand/bl-icon-192.png'); assert.deepEqual(w.saved, ['https://bl.example/brand/bl-icon-192.png']);

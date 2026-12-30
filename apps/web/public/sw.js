@@ -1,6 +1,6 @@
 /* BL client app. Never cache navigation, account, payment, contract or API responses.
  * A new worker waits for consent; no automatic reload during checkout. */
-const CACHE = 'bl-static-v3';
+const CACHE = 'bl-static-v4';
 const OFFLINE_URL = '/offline.html';
 const PRECACHE = [OFFLINE_URL, '/brand/bl-icon-192.png', '/brand/bl-icon-512.png'];
 self.addEventListener('install', event => {

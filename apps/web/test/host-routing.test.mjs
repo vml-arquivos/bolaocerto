@@ -32,3 +32,10 @@ test('redirecionamento usa o endereço público, nunca o interno do servidor (0.
   // Desenvolvimento local continua em localhost.
   assert.equal(publicOrigin({ host: 'localhost:3000', requestUrl: 'http://localhost:3000/r/X' }), 'http://localhost:3000');
 });
+
+test('PWA administrativo baixa a página offline estática sem redirecionamento', () => {
+  const route = pathname => routeByHost({ ...base, host: base.adminHost, pathname });
+  assert.deepEqual(route('/offline.html'), { action:'next' });
+  assert.equal(route('/offline.html/extra').action, 'redirect');
+  assert.equal(route('/minha-conta').action, 'redirect');
+});
