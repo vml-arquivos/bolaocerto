@@ -1,4 +1,5 @@
 'use client';
+import { inPreview, previewNotice } from '../lib/panel-preview';
 import Link from 'next/link';
 import { useSearchParams } from 'next/navigation';
 import { ReactNode } from 'react';
@@ -28,7 +29,7 @@ export function parseAffiliateTab(value: string | null | undefined): AffiliateTa
 const BOTTOM = [['visao', 'Início', '⌂'], ['cotas', 'Cotas', '◉'], ['vendas', 'Vendas', '↗'], ['clientes', 'Clientes', '☰'], ['boloes', 'Bolões', '▦'], ['mais', 'Mais', '•••']] as const;
 const href = (tab: string) => (tab === 'visao' ? '/afiliado' : `/afiliado?aba=${tab}`);
 
-async function logout() {
+async function logout() { if(inPreview()) { previewNotice(); return; }
   await fetch('/api/v1/auth/logout', { method: 'POST', credentials: 'include' }).catch(() => undefined);
   window.location.href = '/afiliado/entrar';
 }

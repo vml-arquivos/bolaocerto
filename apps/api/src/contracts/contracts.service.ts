@@ -442,7 +442,7 @@ export class ContractsService implements OnModuleInit {
 
   async mine(user: AuthUser) {
     const affiliate = await this.affiliateOf(user);
-    await this.ensureAffiliateContract(affiliate.id, 'cadastro', false).catch((error) => this.logger.warn(`Contrato não gerado ao abrir o app: ${error instanceof Error ? error.message : String(error)}`));
+    if (!user.verComoPor) await this.ensureAffiliateContract(affiliate.id, 'cadastro', false).catch((error) => this.logger.warn(`Contrato não gerado ao abrir o app: ${error instanceof Error ? error.message : String(error)}`));
     const rows = await this.prisma.contrato.findMany({ where: { afiliadoId: affiliate.id, status: { not: 'cancelado' } }, orderBy: { criadoEm: 'desc' } });
     rows.sort((a, b) => (a.status === b.status ? (KIND_ORDER[a.tipo] ?? 9) - (KIND_ORDER[b.tipo] ?? 9) : a.status === 'aguardando' ? -1 : b.status === 'aguardando' ? 1 : 0));
     const account = await this.prisma.usuario.findUnique({ where: { id: user.id }, select: { email: true } });

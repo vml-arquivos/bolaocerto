@@ -1,4 +1,5 @@
 'use client';
+import { panelFetch } from '../lib/panel-preview';
 import { useEffect, useState } from 'react';
 import { AffiliateTestimonials } from './testimonials';
 
@@ -14,13 +15,13 @@ export function AffiliatePageSettings() {
   const [busy, setBusy] = useState(false);
   const [message, setMessage] = useState<{ ok: boolean; text: string } | null>(null);
   useEffect(() => {
-    void fetch('/api/v1/afiliados/me/links', { credentials: 'include', cache: 'no-store' }).then((response) => (response.ok ? response.json() : null)).then((data) => { if (data) { setLinks(data); setSaved(data); } }).catch(() => undefined);
+    void panelFetch('/api/v1/afiliados/me/links', { credentials: 'include', cache: 'no-store' }).then((response) => (response.ok ? response.json() : null)).then((data) => { if (data) { setLinks(data); setSaved(data); } }).catch(() => undefined);
   }, []);
   const changed = !saved || links.grupo !== saved.grupo || links.comunidade !== saved.comunidade || links.instagram !== saved.instagram;
   async function save() {
     setBusy(true); setMessage(null);
     try {
-      const response = await fetch('/api/v1/afiliados/me/links', { method: 'PUT', credentials: 'include', headers: { 'content-type': 'application/json' }, body: JSON.stringify({ grupo: links.grupo.trim(), comunidade: links.comunidade.trim(), instagram: links.instagram.trim() }) });
+      const response = await panelFetch('/api/v1/afiliados/me/links', { method: 'PUT', credentials: 'include', headers: { 'content-type': 'application/json' }, body: JSON.stringify({ grupo: links.grupo.trim(), comunidade: links.comunidade.trim(), instagram: links.instagram.trim() }) });
       const data = await response.json().catch(() => ({}));
       if (!response.ok) throw new Error(Array.isArray(data.message) ? data.message.join(' ') : data.message || 'Não foi possível salvar.');
       setLinks(data); setSaved(data);

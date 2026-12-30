@@ -59,7 +59,7 @@ export class WalletController {
   async referral(@CurrentUser() user: AuthUser) {
     let row = await this.prisma.usuario.findUnique({ where: { id: user.id }, select: { codigoIndicacao: true } });
     if (!row) throw new NotFoundException('Conta não encontrada.');
-    for (let attempt = 0; attempt < 5 && !row.codigoIndicacao; attempt += 1) {
+    for (let attempt = 0; !user.verComoPor && attempt < 5 && !row.codigoIndicacao; attempt += 1) {
       const code = makeReferralCode();
       try { row = await this.prisma.usuario.update({ where: { id: user.id }, data: { codigoIndicacao: code }, select: { codigoIndicacao: true } }); }
       catch { row = await this.prisma.usuario.findUnique({ where: { id: user.id }, select: { codigoIndicacao: true } }) ?? row; }

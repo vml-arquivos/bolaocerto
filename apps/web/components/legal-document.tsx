@@ -1,4 +1,5 @@
 'use client';
+import { panelFetch } from '../lib/panel-preview';
 import { useEffect, useState } from 'react';
 import { PrintArea, printDocument } from './print-letterhead';
 import { ShareMenu } from './share-menu';
@@ -16,12 +17,12 @@ export function AffiliateContract() {
   const [message, setMessage] = useState('');
   const [checked, setChecked] = useState(false);
   const [busy, setBusy] = useState(false);
-  useEffect(() => { void fetch('/api/v1/afiliados/me/contrato', { credentials: 'include', cache: 'no-store' }).then(async r => { if (!r.ok) throw new Error('Contrato indisponível. Atualize a página após entrar na conta.'); setDoc(await r.json()); }).catch(e => setMessage(e.message)); }, []);
+  useEffect(() => { void panelFetch('/api/v1/afiliados/me/contrato', { credentials: 'include', cache: 'no-store' }).then(async r => { if (!r.ok) throw new Error('Contrato indisponível. Atualize a página após entrar na conta.'); setDoc(await r.json()); }).catch(e => setMessage(e.message)); }, []);
   async function accept() {
     if (!doc || !checked || busy) return;
     setBusy(true);
     try {
-      const r = await fetch('/api/v1/afiliados/me/contrato/aceitar', { method: 'POST', credentials: 'include', headers: { 'content-type': 'application/json' }, body: JSON.stringify({ hash: doc.hash, aceito: true }) });
+      const r = await panelFetch('/api/v1/afiliados/me/contrato/aceitar', { method: 'POST', credentials: 'include', headers: { 'content-type': 'application/json' }, body: JSON.stringify({ hash: doc.hash, aceito: true }) });
       const result = await r.json(); if (!r.ok) throw new Error(result.message || 'Falha no aceite.');
       setDoc({ ...doc, aceitoEm: result.aceitoEm }); setMessage('Contrato aceito e registrado.');
     } catch(e) { setMessage(e instanceof Error ? e.message : 'Falha no aceite.'); } finally { setBusy(false); }

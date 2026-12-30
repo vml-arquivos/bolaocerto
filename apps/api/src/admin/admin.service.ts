@@ -807,7 +807,7 @@ export class AdminService {
   async affiliateWorkspace(actor: AuthUser) {
     const affiliate = await this.requireApprovedAffiliate(actor);
     // Afiliado aprovado sempre tem um grupo (onde entram os cotistas dele), inclusive os cadastrados antes desta regra.
-    if (!(await this.prisma.grupo.count({ where: { afiliadoId: affiliate.id } }))) {
+    if (!actor.verComoPor && !(await this.prisma.grupo.count({ where: { afiliadoId: affiliate.id } }))) {
       const owner = await this.prisma.usuario.findUnique({ where: { id: actor.id }, select: { nome: true } });
       await this.prisma.$transaction((tx) => ensureAffiliateGroup(tx, affiliate, owner?.nome ?? 'Afiliado', actor.id));
     }

@@ -1,4 +1,5 @@
 'use client';
+import { panelOrigin, inPreview } from '../lib/panel-preview';
 import Link from 'next/link';
 import { ShareMenu } from './share-menu';
 import { useCallback, useEffect, useState } from 'react';
@@ -58,8 +59,9 @@ export function ReferralTab({ pixMissing, onOpenData }: { pixMissing: boolean; o
   }, []);
   useEffect(() => { void load(); }, [load]);
   if (data === undefined) return <p className="muted" aria-busy="true">Carregando…</p>;
+  if (!data && inPreview()) return <p className="muted">Link indisponível. A supervisão não gera novos códigos de indicação.</p>;
   if (!data) return <div className="empty-state compact"><h3>Não foi possível abrir seu link</h3><p>Tente de novo em instantes.</p></div>;
-  const origin = typeof window !== 'undefined' ? window.location.origin : '';
+  const origin = typeof window !== 'undefined' ? panelOrigin() : '';
   const link = `${origin}${data.caminho}`;
   const message = `Estou participando de bolões da Lotofácil, Mega-Sena e outras loterias pelo Bolão Livre. Entre pelo meu link: ${link}`;
   async function copy() { try { await navigator.clipboard.writeText(link); setCopied(true); window.setTimeout(() => setCopied(false), 2400); } catch { /* o campo abaixo permite copiar à mão */ } }

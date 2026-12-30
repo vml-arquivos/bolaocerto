@@ -1,3 +1,4 @@
+import { readPreview } from './panel-preview';
 import { CanActivate, ExecutionContext, ForbiddenException, Injectable, Optional, UnauthorizedException } from '@nestjs/common';
 import { ConfigService } from '@nestjs/config';
 import { JwtService } from '@nestjs/jwt';
@@ -32,6 +33,13 @@ export class JwtAuthGuard implements CanActivate {
       request.user = { id: payload.id, email: payload.email, papel };
     } catch {
       throw new UnauthorizedException('Token de acesso inválido ou expirado.');
+    }
+    const ticket=request.headers['x-bl-espelho'];
+    if (ticket!==undefined) {
+      if (!this.prisma || request.cookies?.[VIEW_AS_COOKIE]) throw new ForbiddenException('Saia da visualização da equipe.');
+      request.user=await readPreview(this.prisma,this.jwt,this.config.getOrThrow<string>('JWT_ACCESS_SECRET'),
+        request.user!,ticket,request.method,request.originalUrl || request.path);
+      return true;
     }
     await this.applyViewAs(request);
     return true;

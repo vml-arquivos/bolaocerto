@@ -1,4 +1,5 @@
 'use client';
+import { inPreview, previewNotice } from '../lib/panel-preview';
 import Link from 'next/link';
 import { FormEvent, useCallback, useEffect, useState } from 'react';
 import QRCode from 'qrcode';
@@ -29,10 +30,12 @@ export function NotificationsCard() {
   }, []);
   useEffect(() => { void load(); }, [load]);
   async function readOne(id: string) {
+    if(inPreview()){previewNotice();return;}
     await authenticatedFetch(`/api/v1/notificacoes/${id}/lida`, { method: 'POST' }).catch(() => undefined);
     void load();
   }
   async function readAll() {
+    if(inPreview()){previewNotice();return;}
     await authenticatedFetch('/api/v1/notificacoes/lidas', { method: 'POST' }).catch(() => undefined);
     void load();
   }

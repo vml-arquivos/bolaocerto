@@ -1,4 +1,5 @@
 'use client';
+import { inPreview } from '../lib/panel-preview';
 import { useEffect, useState } from 'react';
 import { authenticatedFetch } from '../lib/client-api';
 import { enablePush, readPushState, resyncPush, type PushState } from '../lib/push';
@@ -15,6 +16,7 @@ export function PushPrompt({ audience = 'cliente' }: { audience?: 'cliente' | 'a
   const [message, setMessage] = useState('');
 
   useEffect(() => {
+    if(inPreview()) return;
     let off = false;
     (async () => {
       try { if (Number(localStorage.getItem(DISMISS_KEY) ?? 0) > Date.now()) return; } catch { /* navegação privada */ }

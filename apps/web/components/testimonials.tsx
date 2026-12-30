@@ -1,4 +1,5 @@
 'use client';
+import { panelFetch } from '../lib/panel-preview';
 import { useCallback, useEffect, useState } from 'react';
 
 export type PublicTestimonial = { id: string; nome: string; texto: string; estrelas: number; alvo: 'sistema' | 'afiliado'; afiliadoNome: string | null; criadoEm: string };
@@ -29,7 +30,7 @@ export function TestimonialCard({ item }: { item: PublicTestimonial }) {
 }
 
 async function call(path: string, init?: RequestInit) {
-  const response = await fetch(path, { credentials: 'include', cache: 'no-store', ...init });
+  const response = await panelFetch(path, { credentials: 'include', cache: 'no-store', ...init });
   const data = await response.json().catch(() => ({}));
   if (!response.ok) throw new Error(Array.isArray(data.message) ? data.message.join(' ') : data.message || 'Não foi possível concluir.');
   return data;

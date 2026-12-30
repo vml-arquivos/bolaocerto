@@ -1,4 +1,5 @@
 'use client';
+import { inPreview, previewNotice, previewTab } from '../lib/panel-preview';
 
 import Link from 'next/link';
 import { useRouter, useSearchParams } from 'next/navigation';
@@ -151,7 +152,7 @@ function Messages({ pools, preset, onRead, notify }: { pools: Pool[]; preset: Po
   const [busy, setBusy] = useState(false);
   const end = useRef<HTMLDivElement>(null);
   const load = useCallback(async () => {
-    try { const data = await api<{ items: Message[] }>('/api/v1/loterica/mensagens'); setItems(data.items); onRead(); }
+    try { const data = await api<{ items: Message[] }>('/api/v1/loterica/mensagens'); setItems(data.items); if (!inPreview()) onRead(); }
     catch (error) { notify(false, error instanceof Error ? error.message : 'Não foi possível abrir as mensagens.'); }
   }, [notify, onRead]);
   useEffect(() => { void load(); const timer = window.setInterval(() => void load(), 30_000); return () => window.clearInterval(timer); }, [load]);
@@ -188,7 +189,7 @@ function Messages({ pools, preset, onRead, notify }: { pools: Pool[]; preset: Po
   </section>;
 }
 
-async function logout() {
+async function logout() { if(inPreview()) { previewNotice(); return; }
   await fetch('/api/v1/auth/logout', { method: 'POST', credentials: 'include' }).catch(() => undefined);
   window.location.href = '/loterica/entrar';
 }
@@ -222,7 +223,7 @@ export function LotteryArea() {
   const refresh = useCallback(async () => { await Promise.all([loadMe(), loadPools()]); }, [loadMe, loadPools]);
   useEffect(() => { void refresh(); const timer = window.setInterval(() => void refresh(), 60_000); return () => window.clearInterval(timer); }, [refresh]);
 
-  const go = (next: Tab) => router.push(next === 'jogos' ? '/loterica' : `/loterica?aba=${next}`);
+  const go = (next: Tab) => router.push(previewTab(next === 'jogos' ? '/loterica' : `/loterica?aba=${next}`));
   const openTalk = (pool: Pool) => { setTalk(pool); go('mensagens'); };
   const allPools = useMemo(() => [...(pending ?? []), ...(done ?? [])], [pending, done]);
   const markRead = useCallback(() => setMe((current) => (current ? { ...current, mensagensNaoLidas: 0 } : current)), []);

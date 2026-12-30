@@ -6,6 +6,7 @@ import { useCanOpen } from './staff-gate';
 import { poolCode } from '../lib/pool-code';
 import { actions, classify } from '../lib/monitor';
 import { drawLabel, proofLabel, matchesSheet } from '../lib/pool-sheet';
+import { answerQuestion } from '../lib/ops-assistant';
 import css from './monitor.module.css';
 
 const guidance: Record<string, string> = {
@@ -31,6 +32,7 @@ type Routine = { id: keyof typeof names; estado: keyof typeof states; intervaloM
 type Data = { rotinas?: Routine[]; atualizadoEm: string; items: Rec[] };
 
 export function PendingView({ compact = false }: { compact?: boolean }) {
+  const [question,ask]=useState(''),[submitted,submit]=useState('');
   const [mine, setMine] = useState(false);
   const can = useCanOpen();
   const [data, setData] = useState<Data | null>(null);
@@ -95,7 +97,8 @@ export function PendingView({ compact = false }: { compact?: boolean }) {
   const teamUrgent = allJobs.filter(j=>j.priority===0);
   const jobs=allJobs.filter(({p})=>
     (scope==='todos'||(scope==='reais'?!p.teste&&!p.arquivado:scope==='teste'?p.teste:p.arquivado))&&
-    matchesSheet(term,[p.id,poolCode(p.id),p.concurso,p.modalidade,modalityNames[p.modalidade]]));
+    (/^#\d+$/.test(term.trim()) ? String(p.concurso)===term.trim().slice(1) :
+      matchesSheet(term,[p.id,poolCode(p.id),p.concurso,p.modalidade,modalityNames[p.modalidade]])));
   const own = jobs.filter((j) => j.p.minha);
   const routines = data?.rotinas ?? [];
   const alerts = routines.filter(r => !['normal', 'aguardando'].includes(r.estado));
@@ -128,6 +131,7 @@ export function PendingView({ compact = false }: { compact?: boolean }) {
       </Link>
     );
   }
+  const response=submitted?answerQuestion(allJobs,submitted):null;
   const themed = (mine ? own : jobs).filter((j) => !category || j.key === category);
   const visible = themed.filter((j) => priority < 0 || priority === j.priority);
   const canSheet =
@@ -163,6 +167,33 @@ export function PendingView({ compact = false }: { compact?: boolean }) {
       {data && (
         <section className={css.panel} aria-label="Pendências da equipe">
           <h2>O que fazer agora</h2>
+          <details style={{marginBlock:12}}>
+            <summary style={{cursor:'pointer'}}><strong>Assistente de pendências</strong> · Consultar por assunto ou concurso</summary>
+            <p>Consulta local em toda a equipe, incluindo testes e arquivados. Use um assunto por pergunta. A lista abaixo mantém seus filtros.</p>
+            <form className={css.tools} onSubmit={e=>{e.preventDefault();submit(question.trim())}}>
+              <input type="search" aria-label="Perguntar sobre pendências" placeholder="Quais as pendências do concurso 3100?" maxLength={120} value={question} onChange={e=>{ask(e.target.value);submit('')}}/>
+              <button className="admin-button" disabled={!question.trim()}>Consultar</button>
+            </form>
+            <div className={css.bar}>{['O que é urgente?','Minhas pendências','Comprovantes restritos','Conflitos de horários','Sem registro'].map(q=>
+              <button type="button" key={q} onClick={()=>{ask(q);submit(q)}}>{q}</button>)}</div>
+            {submitted && !response && <p role="status">Não reconheci um filtro seguro. Escolha uma das perguntas acima ou informe o número do concurso.</p>}
+            {response && <div className={css.panel} role="status">
+              <small>{response.query.mine?'Minhas':'Equipe'} · {response.query.urgent?'Urgentes':'Todas as prioridades'} · {actions.find(([k])=>k===response.query.key)?.[1]??'Todos os assuntos'}{response.query.contest?' · Concurso '+response.query.contest:''}</small>
+              <p><strong>{response.found.length} tarefa(s) em {response.pools} bolão(ões)</strong> · {response.paid} com cotas pagas · {dateTime(data?.atualizadoEm)}</p>
+              {response.found.slice(0,5).map(({p,key,label})=><article key={p.id+key} className={css.result}>
+                <div><strong>{poolCode(p.id)} · #{p.concurso} · {label}</strong>
+                <small>{p.responsavel}{p.teste?' · Teste':''}{p.arquivado?' · Arquivado':''}</small>
+                <p>{guidance[key]}</p></div>
+                {canSheet&&<Link className="admin-button" href={'/admin?view=controle&bolao='+p.id+'&foco='+key}>Ver ficha</Link>}
+              </article>)}
+              {response.found.length>5&&<small>Exibindo as cinco primeiras tarefas por prioridade e presença de cotas pagas.</small>}
+              {response.found.length>0&&<div className={css.bar}><button type="button" onClick={()=>{
+                reset();setMine(response.query.mine);setPriority(response.query.urgent?0:-1);setCategory(response.query.key);
+                search(response.query.contest?'#'+response.query.contest:'');
+                submit('');ask('');
+              }}>Aplicar à lista</button></div>}
+            </div>}
+          </details>
           {teamUrgent.length>0&&<button className={css.callout} data-urgent="true" onClick={()=>{reset();setPriority(0)}}>
             <span aria-hidden="true">!</span><div><strong>Urgências da equipe · {teamUrgent.length}</strong>
             <small>{poolCode(teamUrgent[0]!.p.id)} · {teamUrgent[0]!.label}</small></div><b>Ver urgências ›</b>

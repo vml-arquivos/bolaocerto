@@ -1,4 +1,5 @@
 'use client';
+import { inPreview, previewNotice } from '../lib/panel-preview';
 import { missingProfile } from '../lib/profile-tasks';
 import taskStyle from './monitor.module.css';
 import { poolCode } from '../lib/pool-code';
@@ -222,7 +223,7 @@ export function AccountDashboard() {
     return () => { clearInterval(timer); window.removeEventListener('online', refresh); window.removeEventListener('focus', refresh); };
   }, [load]);
 
-  async function logout() { await fetch('/api/v1/auth/logout', { method: 'POST', credentials: 'include' }); window.location.href = '/'; }
+  async function logout() { if(inPreview()) { previewNotice(); return; } await fetch('/api/v1/auth/logout', { method: 'POST', credentials: 'include' }); window.location.href = '/'; }
   if (loading) return <div className="empty-state"><span>BL</span><h3>Carregando sua conta…</h3></div>;
   if (error && !user) return <div className="notice notice-error"><strong>Não foi possível abrir sua conta</strong><span>{error}</span></div>;
 
@@ -268,7 +269,7 @@ export function AccountDashboard() {
       </Row>
       <Row title="Minha carteira" icon="receipt"><p className="muted">Saldo de {wallet ? brl(wallet.saldoCentavos) : '—'}.</p><button type="button" className="button button-secondary" onClick={() => selectTab('carteira')}>Abrir carteira e extrato</button></Row>
       <Row title="Meu depoimento" icon="user" open={params.get('abrir') === 'depoimento'}><TestimonialForm /></Row>
-      <Row title="Avisos no celular" icon="bell"><PushToggle /></Row>
+      <Row title="Avisos no celular" icon="bell">{inPreview()?<section className="card" aria-labelledby="push-titulo"><div className="card-heading"><h2 id="push-titulo">Avisos no celular</h2></div><p>Avisos são configurados no aparelho do titular.</p></section>:<PushToggle />}</Row>
       <Row title="Avise-me de novos bolões" icon="bell"><ModalityAlertsCard /></Row>
       <Row title="Limite de gastos" icon="gauge"><ResponsiblePlayCard /></Row>
       <Row title="Comprovantes" icon="receipt"><ReceiptsCard /></Row>

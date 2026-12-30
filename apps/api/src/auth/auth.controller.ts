@@ -1,4 +1,8 @@
-import { Body, Controller, Get, HttpCode, Param, Post, Req, Res, UseGuards } from '@nestjs/common';
+import { openPreview } from './panel-preview';
+import { ConfigService } from '@nestjs/config';
+import { JwtService } from '@nestjs/jwt';
+import { PrismaService } from '../common/prisma.service';
+import { Header, ParseUUIDPipe, Body, Controller, Get, HttpCode, Param, Post, Req, Res, UseGuards } from '@nestjs/common';
 import { Request, Response } from 'express';
 import { AuthService } from './auth.service';
 import { DisableTwoFactorDto, GoogleCredentialDto, GoogleSignupDto, LoginDto, RegisterDto, TwoFactorCodeDto } from './auth.dto';
@@ -9,7 +13,15 @@ import { AuthUser } from './auth.utils';
 
 @Controller('auth')
 export class AuthController {
-  constructor(private readonly auth: AuthService) {}
+  constructor(private readonly auth: AuthService, private readonly db:PrismaService,
+    private readonly jwt:JwtService, private readonly config:ConfigService) {}
+
+  @Post('espelho/:area/:id')
+  @UseGuards(JwtAuthGuard)
+  @Header('Cache-Control','private, no-store')
+  async preview(@Param('id',ParseUUIDPipe) id:string, @Param('area') area:string, @CurrentUser() actor:AuthUser) {
+    return openPreview(this.db,this.jwt,this.config.getOrThrow<string>('JWT_ACCESS_SECRET'),actor,id,area);
+  }
 
   @Post('registrar')
   async register(@Body() dto: RegisterDto, @Req() request: Request, @Res({ passthrough: true }) response: Response) {

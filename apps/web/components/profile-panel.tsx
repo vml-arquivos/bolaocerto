@@ -1,6 +1,23 @@
 'use client';
+import { inPreview, previewNotice } from '../lib/panel-preview';
 import { FormEvent, useCallback, useEffect, useRef, useState } from 'react';
 import { authenticatedFetch } from '../lib/client-api';
+
+function ProfileImage({version}:{version:number}){
+  const path='/api/v1/usuarios/me/foto?v='+version;
+  const [image,setImage]=useState('');
+  useEffect(()=>{
+    if(!inPreview())return;
+    let active=true,url='';
+    void authenticatedFetch(path).then(async res=>{
+      if(!res.ok)return;
+      const blob=await res.blob();
+      if(active){url=URL.createObjectURL(blob);setImage(url);}
+    }).catch(()=>undefined);
+    return ()=>{active=false;if(url)URL.revokeObjectURL(url)};
+  },[path]);
+  return <img src={inPreview()?image||undefined:path} alt="Sua foto" width={88} height={88}/>;
+}
 
 type Profile = { nome: string; cpf: string; email: string; telefone: string | null; papel: string; chavePix: string | null; foto: { versao: number } | null };
 
@@ -57,6 +74,7 @@ export function ProfilePanel({ pixLabel = 'Chave Pix', showPix = true, showPhoto
   }
 
   async function removePhoto() {
+    if(inPreview()){previewNotice();return;}
     setBusy(true); setMessage(null);
     try { await authenticatedFetch('/api/v1/usuarios/me/foto', { method: 'DELETE' }); setProfile((current) => (current ? { ...current, foto: null } : current)); setMessage({ ok: true, text: 'Foto removida.' }); }
     finally { setBusy(false); }
@@ -65,7 +83,7 @@ export function ProfilePanel({ pixLabel = 'Chave Pix', showPix = true, showPhoto
   if (!profile) return <section className="profile-panel" aria-busy="true"><p className="muted">Carregando seus dados…</p></section>;
   return <section className="profile-panel" aria-label="Meus dados">
     {showPhoto && <div className="profile-photo">
-      {profile.foto ? <img src={`/api/v1/usuarios/me/foto?v=${profile.foto.versao}`} alt="Sua foto" width={88} height={88} /> : <span className="profile-initials" aria-hidden="true">{initials(profile.nome)}</span>}
+      {profile.foto ? <ProfileImage version={profile.foto.versao}/> : <span className="profile-initials" aria-hidden="true">{initials(profile.nome)}</span>}
       <div><button type="button" className="button button-secondary" disabled={busy} onClick={() => input.current?.click()}>{profile.foto ? 'Trocar foto' : 'Colocar uma foto'}</button>{profile.foto && <button type="button" className="button button-ghost" disabled={busy} onClick={() => void removePhoto()}>Remover</button>}<input ref={input} type="file" accept="image/png,image/jpeg,image/webp" hidden onChange={(event) => void upload(event.target.files?.[0])} /><small className="muted">PNG, JPG ou WEBP. A foto é ajustada para ficar leve.</small></div>
     </div>}
     <form className="profile-form" onSubmit={save}>

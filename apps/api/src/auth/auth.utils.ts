@@ -6,6 +6,7 @@ export interface AuthUser {
   papel: 'cotista' | 'afiliado' | 'admin' | 'operacao';
   /** Preenchido quando a conta principal está vendo o painel como esta pessoa (modo só leitura). */
   verComoPor?: string;
+  espelho?: 'conta'|'afiliado'|'loterica';
 }
 
 export function normalizeCpf(value: string): string {

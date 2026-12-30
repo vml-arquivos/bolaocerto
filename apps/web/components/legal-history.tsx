@@ -1,4 +1,5 @@
 'use client';
+import { panelFetch } from '../lib/panel-preview';
 import Link from 'next/link';
 import { useEffect, useState } from 'react';
 import { PrintArea, printDocument } from './print-letterhead';
@@ -6,7 +7,7 @@ type Evidence = { cotaId?: string; textoHash?: string; hash?: string; textoSnaps
 export function LegalHistory() {
   const [items, setItems] = useState<Evidence[]>([]);
   const [message, setMessage] = useState('Carregando contratos…');
-  useEffect(() => { void fetch('/api/v1/conta/contratos', { credentials: 'include', cache: 'no-store' }).then(async response => {
+  useEffect(() => { void panelFetch('/api/v1/conta/contratos', { credentials: 'include', cache: 'no-store' }).then(async response => {
     if (!response.ok) throw new Error(response.status === 401 ? 'Faça login para consultar seus contratos.' : 'Não foi possível consultar os contratos.');
     const data = await response.json(); const records = [...data.participacoes, ...data.afiliacao]; setItems(records); setMessage(records.length ? '' : 'Nenhum aceite registrado.');
   }).catch(error => setMessage(error.message)); }, []);

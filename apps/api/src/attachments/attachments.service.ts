@@ -158,10 +158,11 @@ export class AttachmentsService {
   async openFor(id: string, user: AuthUser) {
     const row = await this.prisma.anexo.findFirst({ where: { id, removidoEm: null }, include: { cota: { select: { compradorId: true, status: true } } } });
     if (!row) throw new NotFoundException('Arquivo não encontrado.');
-    const staff = user.papel === 'admin' || user.papel === 'operacao';
+    const staff = !user.espelho && (user.papel === 'admin' || user.papel === 'operacao');
     // A lotérica parceira abre os comprovantes dos bolões que foram enviados para ela.
-    const partner = !staff && !row.cotaId && (await this.prisma.lotericaParceira?.count?.({ where: { usuarioOperacionalId: user.id, statusContrato: 'ativo', boloes: { some: { id: row.bolaoId } } } }).catch(() => 0) ?? 0) > 0;
+    const partner = !staff && (!user.espelho || user.espelho === 'loterica') && !row.cotaId && (await this.prisma.lotericaParceira?.count?.({ where: { usuarioOperacionalId: user.id, statusContrato: 'ativo', boloes: { some: { id: row.bolaoId } } } }).catch(() => 0) ?? 0) > 0;
     if (!staff && !partner) {
+      if (user.espelho === 'loterica') throw new ForbiddenException('Arquivo fora da lotérica.');
       if (!row.visivelParticipantes) throw new ForbiddenException('Você não tem acesso a este arquivo.');
       if (row.cotaId) {
         if (row.cota?.compradorId !== user.id) throw new ForbiddenException('Você não tem acesso a este arquivo.');

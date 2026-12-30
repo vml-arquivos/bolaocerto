@@ -129,7 +129,7 @@ export class LotericasService {
   async gameDetail(user: AuthUser, poolId: string) {
     const lottery = await this.lotteryOf(user);
     const pool = await this.ownPool(lottery.id, poolId);
-    if (!pool.lotericaVistoEm) await this.prisma.bolao.update({ where: { id: pool.id }, data: { lotericaVistoEm: new Date() } });
+    if (!user.verComoPor && !pool.lotericaVistoEm) await this.prisma.bolao.update({ where: { id: pool.id }, data: { lotericaVistoEm: new Date() } });
     return this.view(pool);
   }
 
@@ -167,7 +167,7 @@ export class LotericasService {
 
   async lotteryMessages(user: AuthUser) {
     const lottery = await this.lotteryOf(user);
-    await this.prisma.mensagemLoterica.updateMany({ where: { lotericaId: lottery.id, daEquipe: true, lidaEm: null }, data: { lidaEm: new Date() } });
+    if (!user.verComoPor) await this.prisma.mensagemLoterica.updateMany({ where: { lotericaId: lottery.id, daEquipe: true, lidaEm: null }, data: { lidaEm: new Date() } });
     return { items: await this.thread(lottery.id) };
   }
 

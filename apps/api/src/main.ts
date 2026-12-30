@@ -18,6 +18,14 @@ async function bootstrap(): Promise<void> {
   });
   app.getHttpAdapter().getInstance().set('trust proxy', 1);
   app.use(cookieParser());
+  // Mesmo endpoints públicos não devem aceitar escrita com credencial de supervisão.
+  app.use((req: import('express').Request, res: import('express').Response, next: import('express').NextFunction) => {
+    if (req.headers['x-bl-espelho'] !== undefined) {
+      res.setHeader('Cache-Control','private, no-store');
+      if (req.method !== 'GET') { res.status(403).json({message:'Supervisão somente para leitura.'}); return; }
+    }
+    next();
+  });
   app.use((_request: unknown, response: { setHeader(name: string, value: string): void }, next: () => void) => {
     response.setHeader('X-Content-Type-Options', 'nosniff');
     response.setHeader('X-Frame-Options', 'DENY');

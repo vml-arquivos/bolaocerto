@@ -1,4 +1,5 @@
 'use client';
+import { inPreview, previewNotice } from '../lib/panel-preview';
 import Link from 'next/link';
 import { FormEvent, useCallback, useEffect, useRef, useState } from 'react';
 import { authenticatedFetch } from '../lib/client-api';
@@ -63,6 +64,7 @@ function DataForm({ data, onSaved, startOpen }: { data: ContractData; onSaved: (
   const set = (key: string) => (event: { target: { value: string } }) => setValues((current) => ({ ...current, [key]: event.target.value }));
 
   async function lookupCep() {
+    if(inPreview()){previewNotice();return;}
     const cep = (values.enderecoCep ?? '').replace(/\D/g, '');
     if (cep.length !== 8) return;
     try {

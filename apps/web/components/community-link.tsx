@@ -1,4 +1,5 @@
 'use client';
+import { panelFetch } from '../lib/panel-preview';
 import { useEffect, useState } from 'react';
 
 type Links = { comunidade: string; grupo: string; instagram: string };
@@ -19,7 +20,7 @@ export function WhatsappJoin({ className = '', groups = false, title, shareId }:
       .then((response) => (response.ok ? response.json() : null))
       .then((data) => { if (alive && data) setLinks({ comunidade: String(data.comunidade ?? ''), grupo: String(data.grupo ?? ''), instagram: String(data.instagram ?? '') }); })
       .catch(() => undefined);
-    if (groups) void fetch(`/api/v1/usuarios/me/comunidade${shareId ? `?cota=${encodeURIComponent(shareId)}` : ''}`, { cache: 'no-store', credentials: 'include' })
+    if (groups) void panelFetch(`/api/v1/usuarios/me/comunidade${shareId ? `?cota=${encodeURIComponent(shareId)}` : ''}`, { cache: 'no-store', credentials: 'include' })
       .then((response) => (response.ok ? response.json() : null))
       .then((data) => { if (!alive) return; if (Array.isArray(data?.grupos)) setMine(data.grupos.filter((item: GroupLink) => item.link)); if (data?.afiliado) setAffiliate(data.afiliado); })
       .catch(() => undefined);
@@ -61,7 +62,7 @@ export function CommunitySettings({ notify }: { notify: (type: 'success' | 'erro
   async function save() {
     setBusy(true);
     try {
-      const response = await fetch('/api/v1/admin/comunidade', { method: 'PUT', credentials: 'include', headers: { 'content-type': 'application/json' }, body: JSON.stringify({ comunidade: comunidade.trim(), grupo: grupo.trim(), instagram: instagram.trim() }) });
+      const response = await panelFetch('/api/v1/admin/comunidade', { method: 'PUT', credentials: 'include', headers: { 'content-type': 'application/json' }, body: JSON.stringify({ comunidade: comunidade.trim(), grupo: grupo.trim(), instagram: instagram.trim() }) });
       const data = await response.json().catch(() => ({}));
       if (!response.ok) throw new Error(Array.isArray(data.message) ? data.message.join(' ') : data.message || 'Não foi possível salvar.');
       setComunidade(data.comunidade ?? ''); setGrupo(data.grupo ?? ''); setInstagram(data.instagram ?? '');
@@ -85,7 +86,7 @@ export function GroupWhatsappField({ groupId }: { groupId: string }) {
   const [saved, setSaved] = useState('');
   const [state, setState] = useState<{ busy: boolean; text: string; ok: boolean }>({ busy: false, text: '', ok: true });
   useEffect(() => {
-    void fetch(`/api/v1/grupos/${groupId}/whatsapp`, { cache: 'no-store', credentials: 'include' })
+    void panelFetch(`/api/v1/grupos/${groupId}/whatsapp`, { cache: 'no-store', credentials: 'include' })
       .then((response) => (response.ok ? response.json() : null))
       .then((data) => { if (data) { setLink(String(data.link ?? '')); setSaved(String(data.link ?? '')); } })
       .catch(() => undefined);
@@ -93,7 +94,7 @@ export function GroupWhatsappField({ groupId }: { groupId: string }) {
   async function save() {
     setState({ busy: true, text: '', ok: true });
     try {
-      const response = await fetch(`/api/v1/grupos/${groupId}/whatsapp`, { method: 'PUT', credentials: 'include', headers: { 'content-type': 'application/json' }, body: JSON.stringify({ link: link.trim() }) });
+      const response = await panelFetch(`/api/v1/grupos/${groupId}/whatsapp`, { method: 'PUT', credentials: 'include', headers: { 'content-type': 'application/json' }, body: JSON.stringify({ link: link.trim() }) });
       const data = await response.json().catch(() => ({}));
       if (!response.ok) throw new Error(Array.isArray(data.message) ? data.message.join(' ') : data.message || 'Não foi possível salvar.');
       setLink(data.link ?? ''); setSaved(data.link ?? '');

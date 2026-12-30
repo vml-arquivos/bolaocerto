@@ -64,6 +64,16 @@ function PanelContent({ id, mode }: { id: string; mode: string }) {
         <Link className="admin-button" href={'/admin?view=auditoria&registro=' + id}>
           Histórico da conta
         </Link>
+        {['cotista','afiliado'].includes(u.papel) && (
+          <a className="admin-button admin-button-primary" href={'/admin/espelho/conta/'+id} target="_blank" rel="noopener noreferrer">Ver como cotista</a>
+        )}
+        {u.papel==='afiliado' && u.afiliado && (
+          <a className="admin-button admin-button-primary" href={'/admin/espelho/afiliado/'+id} target="_blank" rel="noopener noreferrer">Ver como afiliado</a>
+        )}
+        {u.lotericasOperadas.filter((l: RecordValue)=>l.statusContrato==='ativo').length>1 && <p>Operador com mais de uma lotérica ativa. Confira os vínculos para liberar a supervisão.</p>}
+        {u.lotericasOperadas.filter((l: RecordValue)=>l.statusContrato==='ativo').length===1 && (
+          <a className="admin-button admin-button-primary" href={'/admin/espelho/loterica/'+id} target="_blank" rel="noopener noreferrer">Ver como lotérica</a>
+        )}
         {mode === 'equipe' && (
           <button className="admin-button admin-button-primary" onClick={() => startViewAs(id)}>
             Ver painel da equipe em leitura
@@ -168,7 +178,7 @@ export function PanelReader() {
       <SectionHeading title="Visualizar painéis" />
       <Panel
         title="Consultar como super admin"
-        description="Os dados são exibidos em modo de leitura. Cada abertura de painel fica registrada."
+        description="Escolha a conta e clique em Ver como para abrir o painel original em outra aba por 10 minutos. A consulta é somente leitura e fica registrada no histórico."
       >
         <form
           onSubmit={(e) => {

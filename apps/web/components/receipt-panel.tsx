@@ -1,4 +1,5 @@
 'use client';
+import { inPreview, scopedRead } from '../lib/panel-preview';
 
 import { poolCode } from '../lib/pool-code';
 import { useState } from 'react';
@@ -10,6 +11,7 @@ import { ShareMenu } from './share-menu';
 type Receipt = Record<string, any>;
 
 async function authenticatedFetch(path: string) {
+  if (inPreview()) return scopedRead(path);
   let response = await fetch(path, { credentials: 'include' });
   if (response.status === 401) {
     const refresh = await fetch('/api/v1/auth/refresh', { method: 'POST', credentials: 'include' });

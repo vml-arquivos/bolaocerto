@@ -1,4 +1,5 @@
 'use client';
+import { inPreview, previewNotice } from '../lib/panel-preview';
 
 import { boletoState } from '../lib/boleto-state';
 import { PixQr } from './pix-qr';
@@ -26,6 +27,7 @@ export function PaymentInstructions({ shareId, payment, onPaid }: { shareId: str
   useEffect(() => setCurrent(payment), [payment]);
 
   const refresh = useCallback(async () => {
+    if(inPreview()){previewNotice();return;}
     try {
       const response = await fetch(`/api/v1/cotas/${shareId}/pagamento`, { credentials: 'include' });
       if (!response.ok) return;
@@ -36,7 +38,7 @@ export function PaymentInstructions({ shareId, payment, onPaid }: { shareId: str
   }, [shareId, onPaid]);
 
   useEffect(() => {
-    if (current.status !== 'pendente') return;
+    if (inPreview() || current.status !== 'pendente') return;
     const timer = window.setInterval(() => void refresh(), 6000);
     return () => window.clearInterval(timer);
   }, [current.status, refresh]);

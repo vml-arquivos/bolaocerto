@@ -1,4 +1,5 @@
 'use client';
+import { panelFetch, inPreview } from '../lib/panel-preview';
 import Link from 'next/link';
 import { useEffect, useState } from 'react';
 import { homeForRole, isStaff } from '../lib/roles';
@@ -13,16 +14,16 @@ export function HeaderAuth() {
   useEffect(() => {
     let hint = false;
     try { hint = localStorage.getItem(HINT) === '1'; } catch { /* navegação privada */ }
-    if (!hint) return;
+    if (!hint && !inPreview()) return;
     let off = false;
-    fetch('/api/v1/auth/me', { credentials: 'include', cache: 'no-store' })
+    panelFetch('/api/v1/auth/me', { credentials: 'include', cache: 'no-store' })
       .then(response => response.ok ? response.json() : Promise.reject(new Error('anon')))
       .then((user: { papel?: string }) => { if (!off) setRole(user.papel ?? 'cotista'); })
-      .catch(() => { try { localStorage.removeItem(HINT); } catch { /* ok */ } });
+      .catch(() => { if(inPreview()) return; try { localStorage.removeItem(HINT); } catch { /* ok */ } });
     return () => { off = true; };
   }, []);
-  async function logout() {
-    await fetch('/api/v1/auth/logout', { method: 'POST', credentials: 'include' }).catch(() => undefined);
+  async function logout() { if(inPreview()) { return; }
+    await panelFetch('/api/v1/auth/logout', { method: 'POST', credentials: 'include' }).catch(() => undefined);
     try { localStorage.removeItem(HINT); } catch { /* ok */ }
     window.location.href = '/';
   }
