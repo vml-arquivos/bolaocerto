@@ -84,8 +84,8 @@ export class AdminController {
 
   @Get('admin/afiliados/:id/ficha')
   @Roles('admin')
-  affiliateProfile(@Param('id', ParseUUIDPipe) id: string) {
-    return this.admin.affiliateProfile(id);
+  affiliateProfile(@Param('id', ParseUUIDPipe) id: string,@CurrentUser() actor: AuthUser) {
+    return this.admin.affiliateProfile(id,actor);
   }
 
   @Get('admin/comissoes')

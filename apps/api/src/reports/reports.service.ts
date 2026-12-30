@@ -1,3 +1,4 @@
+import { canManage } from '../admin/superadmin';
 import { monitorPools, reconcileRow, selectedPools } from './pool-monitor';
 import { PROOF_TYPES } from '../attachments/proof';
 import { poolCode, poolCodeRange, receiptRange } from '../pools/pool-code';
@@ -299,7 +300,7 @@ export class ReportsService {
   }
 
   /** Controle de cotas por bolão: vendidas, pagas, aguardando, livres, participantes e receita. */
-  async pending() {
+  async pending(actor: AuthUser) {
     const now = new Date();
     const items: Row[] = [];
     let after: string | undefined;
@@ -310,6 +311,7 @@ export class ReportsService {
         take: 100, orderBy: { id: 'asc' },
         select: {
           id: true, status: true, registradoEm: true, comprovanteUrl: true, teste: true, arquivadoEm: true,
+          criadoPor:true, criador:{select:{id:true,papel:true,nome:true,email:true,desativadoEm:true}},
           concurso: { select: { modalidade: true, numeroConcurso: true, cutoffAt: true, dataSorteio: true } },
         },
       });
@@ -327,6 +329,9 @@ export class ReportsService {
           corte:p.concurso.cutoffAt, sorteio:p.concurso.dataSorteio, teste:p.teste, arquivado:Boolean(p.arquivadoEm),
           registrado:Boolean(p.registradoEm)||['registrado','apurado'].includes(p.status),
           comprovanteExterno:Boolean(p.comprovanteUrl), temVenda:sold.has(p.id),
+          minha:p.criadoPor===actor.id,
+          responsavel:p.criadoPor===actor.id?'Você':!p.criador||p.criador.desativadoEm?'Equipe administrativa':
+            canManage(actor,p.criador)?p.criador.nome:'Responsável da equipe',
           jogosCadastrados, provas, notasErro, semNota, vencidas, divergencias,
         });
       }

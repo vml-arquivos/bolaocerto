@@ -1,5 +1,6 @@
 'use client';
 
+import { PendingView } from './pending-view';
 import Link from 'next/link';
 import { ViewAsBanner } from './admin-view-as';
 import { usePathname, useSearchParams } from 'next/navigation';
@@ -212,7 +213,7 @@ export function AdminShell({ children, testMode = false }: { children: ReactNode
             <button type="button" className="admin-topbar-logout" onClick={() => void logout()}>Sair</button>
           </div>
         </header>
-        <main className="admin-main" id="admin-main-content"><ViewAsBanner /><PushPrompt audience="equipe" />{children}</main>
+        <main className="admin-main" id="admin-main-content"><ViewAsBanner />{current!=='pendencias'&&canOpen('pendencias')&&<PendingView compact/>}<PushPrompt audience="equipe" />{children}</main>
       </section>
     </div>
   );

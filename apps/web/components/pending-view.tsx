@@ -9,7 +9,7 @@ import { matchesSheet } from '../lib/pool-sheet';
 import css from './monitor.module.css';
 
 const guidance: Record<string, string> = {
-  divergencias: 'Compare o valor e a situação da cota com a confirmação do pagamento antes de dar baixa.',
+  divergencias: 'Confira a cota e o pagamento antes de dar baixa. Verifique o recibo após a confirmação.',
   fiscal: 'Confira a emissão e a resposta da prefeitura antes de tentar emitir novamente.',
   vencidas: 'Verifique se houve pagamento antes de liberar qualquer reserva.',
   jogos: 'Cadastre os jogos e confira as dezenas antes do envio à lotérica.',
@@ -20,7 +20,8 @@ const guidance: Record<string, string> = {
 const levels = ['Urgente', 'Atenção', 'A fazer'];
 type Data = { atualizadoEm: string; items: Rec[] };
 
-export function PendingView() {
+export function PendingView({ compact = false }: { compact?: boolean }) {
+  const [mine, setMine] = useState(false);
   const can = useCanOpen();
   const [data, setData] = useState<Data | null>(null);
   const [busy, setBusy] = useState(true),
@@ -59,8 +60,9 @@ export function PendingView() {
       document.removeEventListener('visibilitychange', check);
     };
   }, [load]);
-  useEffect(() => show(20), [term, scope, category, priority]);
+  useEffect(() => show(20), [term, scope, category, priority, mine]);
   const reset = () => {
+    setMine(false);
     search('');
     setScope('todos');
     setCategory('');
@@ -81,9 +83,40 @@ export function PendingView() {
     )
     .sort(
       (a, b) =>
-        a.priority - b.priority || Date.parse(a.p.corte) - Date.parse(b.p.corte) || a.p.id.localeCompare(b.p.id),
+        Number(b.p.minha === true) - Number(a.p.minha === true) ||
+        a.priority - b.priority ||
+        Date.parse(a.p.corte) - Date.parse(b.p.corte) ||
+        a.p.id.localeCompare(b.p.id),
     );
-  const themed = jobs.filter((j) => !category || j.key === category);
+  const own = jobs.filter((j) => j.p.minha);
+  if (compact) {
+    const first = jobs[0];
+    if (!first && !error) return null;
+    const urgent = jobs.filter((j) => j.priority === 0).length;
+    return (
+      <Link href="/admin?view=pendencias" className={css.callout} data-urgent={urgent > 0}>
+        <span aria-hidden="true">!</span>
+        <div>
+          <strong>
+            {error
+              ? 'Conferir pendências'
+              : own.length
+                ? 'Você tem ' + own.length + ' pendência(s)'
+                : 'Pendências da equipe · ' + jobs.length}
+          </strong>
+          {first && (
+            <small>
+              {poolCode(first.p.id)} · {first.label}
+              {own.length ? ' · ' + jobs.length + ' no total' : ''}
+              {urgent ? ' · ' + urgent + ' urgente(s)' : ''}
+            </small>
+          )}
+        </div>
+        <b>Ver pendências ›</b>
+      </Link>
+    );
+  }
+  const themed = (mine ? own : jobs).filter((j) => !category || j.key === category);
   const visible = themed.filter((j) => priority < 0 || priority === j.priority);
   const canSheet =
     can('controle') && ['relatorios', 'financeiro', 'notas-fiscais', 'comissoes'].some((k) => can(k));
@@ -103,6 +136,22 @@ export function PendingView() {
       {data && (
         <section className={css.panel} aria-label="Pendências da equipe">
           <h2>O que fazer agora</h2>
+          <div className={css.bar}>
+            <button aria-pressed={!mine} onClick={() => setMine(false)}>
+              Toda a equipe <b>{jobs.length}</b>
+            </button>
+            <button
+              aria-pressed={mine}
+              onClick={() => {
+                setMine(true);
+                setPriority(-1);
+                setCategory('');
+              }}
+            >
+              Minhas pendências <b>{own.length}</b>
+            </button>
+          </div>
+          <small>Os bolões criados por você aparecem primeiro. A equipe também pode acompanhar e ajudar.</small>
           <p>
             Uma tarefa por assunto e bolão. A lista é recalculada após as correções, a cada 5 minutos ou ao
             atualizar.
@@ -187,6 +236,13 @@ export function PendingView() {
                     {levels[level]}
                   </strong>{' '}
                   <strong>{label}</strong>
+                  <small>
+                    <b>
+                      {p.minha
+                        ? 'Sua pendência · Você criou este bolão'
+                        : 'Responsável · ' + (p.responsavel || 'Equipe administrativa')}
+                    </b>
+                  </small>
                   <p>
                     <b>{poolCode(p.id)}</b> · {modalityNames[p.modalidade] ?? p.modalidade} #{p.concurso} ·{' '}
                     {p.status}

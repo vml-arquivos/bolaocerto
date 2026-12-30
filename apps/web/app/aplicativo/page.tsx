@@ -1,3 +1,4 @@
+import { ClientReminder } from '../../components/client-reminder';
 import { apiGet } from '../../lib/api';
 import { PublicPool } from '../../lib/domain';
 import { ClientFooter } from '../../components/client-footer';
@@ -16,7 +17,7 @@ export default async function ClientApp() {
   const [result, testimonials] = await Promise.all([apiGet<PublicPool[]>('/boloes/disponiveis'), apiGet<{ total: number; media: number; items: PublicTestimonial[] }>('/depoimentos?limite=200')]);
   return <><SiteHeader/><LiveStorefront/><RoleLaunch/><main className="shell client-app-home client-page" id="main-content"><PushPrompt audience="cliente" />
     <div className="account-app"><header className="account-top"><div><small>Bolão Livre</small><h1>Escolha seu bolão</h1></div></header>
-    <Suspense fallback={null}><WelcomeJoin /></Suspense>
+    <ClientReminder/><Suspense fallback={null}><WelcomeJoin /></Suspense>
     {result.error ? <div className="notice" role="status">Não foi possível consultar os bolões agora. Verifique sua conexão e tente novamente.</div> : <PoolCarousel pools={result.data ?? []} serverNow={Date.now()}/>}</div>
     <TestimonialsWall data={testimonials.data} id="comentarios" inApp />
   </main><ClientFooter/></>;

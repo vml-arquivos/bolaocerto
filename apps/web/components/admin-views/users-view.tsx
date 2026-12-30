@@ -9,17 +9,21 @@ import type { AdminCtx } from './shared';
 import { PersonCard, PersonList } from './person-card';
 import { useState } from 'react';
 import { AffiliateFicha } from './affiliate-ficha';
+import { PersonSheet } from '../person-sheet';
+import { useCanOpen } from '../staff-gate';
 import { ClientFicha } from '../admin-crm-tools';
 
 const ROLE_NAMES: Record<string, string> = { admin: 'Administrador', operacao: 'Operação', afiliado: 'Afiliado', cotista: 'Cliente (cotista)' };
 
 export function UsersView({ ctx }: { ctx: AdminCtx }) {
   const { items, roleTab, setRoleTab, setSelectedUser, selectedUser, setToast, load } = ctx;
-  const [ficha, setFicha] = useState<{ tipo: 'afiliado' | 'cliente'; id: string } | null>(null);
+  const can=useCanOpen();
+  const [ficha, setFicha] = useState<{ tipo: 'afiliado' | 'cliente' | 'conta'; id: string } | null>(null);
   const notify = (type: 'success' | 'error', text: string) => setToast({ type, text });
   const openEditor = (userId: string) => { setFicha(null); setSelectedUser(userId); };
-  const fichaOf = (item: (typeof items)[number]) => (item.afiliado?.id ? { tipo: 'afiliado' as const, id: item.afiliado.id } : item.papel === 'cotista' ? { tipo: 'cliente' as const, id: item.id } : null);
+  const fichaOf = (item: (typeof items)[number]) => (item.podeAbrirFicha===false?null:item.papel==='afiliado'&&can('afiliados')&&item.afiliado?.id ? { tipo: 'afiliado' as const, id: item.afiliado.id } : item.papel === 'cotista'&&can('crm') ? { tipo: 'cliente' as const, id: item.id } : {tipo:'conta' as const,id:item.id});
   return <>
+    {ficha?.tipo==='conta'&&<PersonSheet key={ficha.id} id={ficha.id} onClose={()=>setFicha(null)}/>}
     {ficha?.tipo === 'afiliado' && <AffiliateFicha key={ficha.id} id={ficha.id} notify={notify} onClose={() => setFicha(null)} onChanged={() => void load()} onEdit={openEditor} />}
     {ficha?.tipo === 'cliente' && <ClientFicha key={ficha.id} id={ficha.id} notify={notify} onClose={() => setFicha(null)} onChanged={() => void load()} onEdit={openEditor} />}
     <SectionHeading title="Equipe e acessos" />

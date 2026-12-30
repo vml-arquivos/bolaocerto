@@ -1,4 +1,6 @@
 'use client';
+import { missingProfile } from '../lib/profile-tasks';
+import taskStyle from './monitor.module.css';
 import { poolCode } from '../lib/pool-code';
 import { OfficialResult } from './official-result';
 import { WhatsappJoin } from './community-link';
@@ -154,7 +156,7 @@ function ProfileChecklist({ perfil, address, onComplete }: { perfil: Perfil | nu
   const done = items.filter((item) => item.done).length;
   const pct = Math.round((done / items.length) * 100);
   return <div className="profile-check" role="status">
-    <strong>{pct === 100 ? 'Cadastro completo' : `Cadastro ${pct}% completo`}</strong>
+    <strong>{!address?'Endereço ainda não verificado':pct === 100 ? 'Cadastro completo' : `Cadastro ${pct}% completo`}</strong>
     <div className="profile-check-bar" aria-hidden="true"><span style={{ width: `${pct}%` }} /></div>
     <ul>{items.map((item) => <li key={item.label} className={item.done ? 'is-done' : 'is-todo'}><span aria-hidden="true">{item.done ? '✓' : '!'}</span>{item.label}</li>)}</ul>
     {pct < 100 && <button type="button" className="button button-secondary" onClick={onComplete}>Completar agora</button>}
@@ -188,7 +190,7 @@ export function AccountDashboard() {
     setTab(next);
     try { const url = new URL(window.location.href); if (next !== 'cotas') url.searchParams.set('aba', next); else url.searchParams.delete('aba'); window.history.replaceState(null, '', url); } catch { /* sem histórico */ }
   }
-  const [dataNonce, setDataNonce] = useState(0);
+  const [dataNonce, setDataNonce] = useState(params.get('abrir')==='dados'?1:0);
   function openMyData() { setDataNonce((value) => value + 1); selectTab('conta'); }
   const [user, setUser] = useState<User | null>(null);
   const [shares, setShares] = useState<Share[]>([]);
@@ -230,12 +232,14 @@ export function AccountDashboard() {
   const prizes = shares.filter((item) => item.status === 'premiada').reduce((sum, item) => sum + Number(item.valorPremio ?? 0), 0);
 
   const isStaff = user?.papel !== undefined && user.papel !== 'cotista';
+  const missing=missingProfile(perfil,address);
   return <div className="account-app">
     <header className="account-top">
       <div><h1>Olá, {user?.nome?.split(' ')[0]}</h1></div>
       <div className="account-top-actions">{user?.papel === 'admin' && <Link className="button button-secondary" href="/admin">Administração</Link>}{user?.papel === 'afiliado' && <Link className="button button-secondary" href="/afiliado">Painel do afiliado</Link>}<button type="button" className="button button-ghost" onClick={() => void logout()}>Sair</button></div>
     </header>
     {error && <p className="notice" role="status">{error} Os dados abaixo são da última consulta concluída.</p>}
+    {!isStaff&&tab!=='conta'&&missing.length>0&&<button type="button" className={taskStyle.callout} onClick={openMyData}><span aria-hidden="true">!</span><div><strong>Complete seu cadastro</strong><small>{missing.join(' · ')}</small></div><b>Ver pendências ›</b></button>}
     <div className="account-stats is-four" aria-label="Resumo">
       <div><small>Investido</small><strong>{money(spent)}</strong></div>
       <div><small>A pagar</small><strong>{awaiting}</strong></div>

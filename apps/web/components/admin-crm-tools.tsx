@@ -1,4 +1,5 @@
 'use client';
+import { SheetActions } from './person-sheet';
 import css from './monitor.module.css';
 import {actions,classify,encodeSelection,lookupFields,matchesParticipant,moneySum} from '../lib/monitor';
 import { SaleReview } from './sale-review';
@@ -211,6 +212,7 @@ export function ClientFicha({ id, onClose, onChanged, notify, onEdit }: { id: st
   if (!data) return <AdminDrawer size="page" title="Abrindo ficha…" onClose={onClose}><div className="admin-spinner" aria-label="Carregando" /></AdminDrawer>;
   const profile = data.perfil ?? {}; const metrics = data.metricas ?? {};
   return <AdminDrawer size="page" title="Ficha do cliente" subtitle={profile.nome} onClose={onClose} actions={onEdit ? <button type="button" className="admin-button admin-button-small admin-button-ghost" onClick={() => onEdit(id)}>Editar conta</button> : undefined}>
+    <SheetActions id={id} />
     <div className="ficha">
       <FichaHead
         name={profile.nome ?? 'Cliente'}

@@ -10,7 +10,7 @@ import { onSaleContestWhere } from '../pools/pool-auto-close';
 import { inviteCommissionTotals, readInviteCommissionPct } from '../affiliate-rules/invite-commission';
 import { effectiveSaleWindow } from '../pools/sales-rules';
 import { forgetAccess } from '../access/access.service';
-import { assertCanGrantRole, assertCanManage, assertCanSeeAccount, assertOwnsAffiliate, hideSuperAdminWhere, isSuperAdmin } from './superadmin';
+import { canManage, assertCanGrantRole, assertCanManage, assertCanSeeAccount, assertOwnsAffiliate, hideSuperAdminWhere, isSuperAdmin } from './superadmin';
 import { lockAdminActor } from './admin-users.service';
 import { evaluateReleaseGate } from '../pools/release-gate';
 import { BadRequestException, ConflictException, ForbiddenException, Injectable, NotFoundException, Optional } from '@nestjs/common';
@@ -482,7 +482,7 @@ export class AdminService {
     const { page, pageSize, skip, take } = this.pagination(query);
     // Sem filtro, quem deixou de ser afiliado (inativo) não aparece; continua visível com o filtro "Inativo".
     // Todo administrador vê todos os afiliados.
-    const where: Prisma.AfiliadoWhereInput = { ...(query.status ? { statusAprovacao: query.status } : { statusAprovacao: { not: 'inativo' } }), ...(query.busca ? { OR: [{ codigoAfiliado: { contains: query.busca, mode: 'insensitive' } }, { usuario: { nome: { contains: query.busca, mode: 'insensitive' } } }, { usuario: { email: { contains: query.busca, mode: 'insensitive' } } }] } : {}) };
+    const where: Prisma.AfiliadoWhereInput = { ...(actor&&!isSuperAdmin(actor)?{AND:[{usuario:{papel:{in:['cotista','afiliado']}}}]}:{}), ...(query.status ? { statusAprovacao: query.status } : { statusAprovacao: { not: 'inativo' } }), ...(query.busca ? { OR: [{ codigoAfiliado: { contains: query.busca, mode: 'insensitive' } }, { usuario: { nome: { contains: query.busca, mode: 'insensitive' } } }, { usuario: { email: { contains: query.busca, mode: 'insensitive' } } }] } : {}) };
     const [items, total] = await Promise.all([
       this.prisma.afiliado.findMany({ where, include: { usuario: { select: { id: true, nome: true, email: true, papel: true } }, parentAfiliado: { include: { usuario: { select: { id: true, nome: true, email: true } } } }, comissoes: { select: { valor: true, status: true } }, _count: { select: { cotasReferenciadas: true, indicados: true, usuariosIndicados: true, grupos: true } } }, orderBy: [{ usuario: { nome: 'asc' } }, { criadoEm: 'desc' }], skip, take }),
       this.prisma.afiliado.count({ where }),
@@ -504,7 +504,7 @@ export class AdminService {
   }
 
   /** Ficha completa do afiliado: dados pessoais, vendas, clientes, comissões, contratos e documento de identidade. */
-  async affiliateProfile(id: string) {
+  async affiliateProfile(id: string, actor?: AuthUser) {
     const affiliate = await this.prisma.afiliado.findUnique({
       where: { id },
       include: {
@@ -516,6 +516,7 @@ export class AdminService {
       },
     });
     if (!affiliate) throw new NotFoundException('Afiliado não encontrado.');
+    if(actor) assertCanManage(actor,affiliate.usuario);
     const paidStatus = [StatusCota.paga, StatusCota.registrada, StatusCota.apurada, StatusCota.premiada];
     const [sales, commissions, commissionTotals, contracts, clientCount, levelRow, rules, acceptance] = await Promise.all([
       this.prisma.cota.findMany({ where: { afiliadoReferenciaId: id, status: { in: paidStatus } }, select: { compradorId: true, valorPago: true, quantidade: true, criadoEm: true, comprador: { select: { nome: true, email: true } } }, orderBy: { criadoEm: 'desc' }, take: 5000 }),
@@ -555,7 +556,7 @@ export class AdminService {
       },
       dadosContrato: { rg: extra.rg ?? null, rgOrgao: [extra.rgOrgao, extra.rgUf].filter(Boolean).join('/') || null, nacionalidade: extra.nacionalidade ?? null, estadoCivil: extra.estadoCivil ?? null, profissao: extra.profissao ?? null },
       // Administrador que convidou: recebe a comissão de convite sobre as vendas deste afiliado.
-      convite: { convidadoPor: affiliate.convidadoPor ? { id: affiliate.convidadoPor.id, nome: affiliate.convidadoPor.nome, contaPrincipal: isSuperAdmin(affiliate.convidadoPor) } : null, comissaoConvitePct: affiliate.comissaoConvitePct?.toFixed(2) ?? null, pctPadrao: await readInviteCommissionPct(this.prisma) },
+      convite: { convidadoPor: affiliate.convidadoPor && (!actor||canManage(actor,affiliate.convidadoPor)) ? { id: affiliate.convidadoPor.id, nome: affiliate.convidadoPor.nome, contaPrincipal: isSuperAdmin(affiliate.convidadoPor) } : null, comissaoConvitePct: affiliate.comissaoConvitePct?.toFixed(2) ?? null, pctPadrao: await readInviteCommissionPct(this.prisma) },
       indicadoPor: affiliate.parentAfiliado ? { id: affiliate.parentAfiliado.id, nome: affiliate.parentAfiliado.usuario?.nome ?? affiliate.parentAfiliado.codigoAfiliado, codigo: affiliate.parentAfiliado.codigoAfiliado } : null,
       indicados: affiliate.indicados.map((item) => ({ id: item.id, nome: item.usuario?.nome ?? item.codigoAfiliado, codigo: item.codigoAfiliado, status: item.statusAprovacao })),
       grupos: affiliate.grupos.map((group) => ({ id: group.id, nome: group.nome, slug: group.slug, membros: group._count.membros })),
@@ -914,12 +915,12 @@ export class AdminService {
     const roleFilter: Prisma.UsuarioWhereInput = query.papel === 'equipe' ? { papel: { in: ['admin', 'operacao'] } } : query.papel ? { papel: query.papel as PapelUsuario } : {};
     // Administrador vê todas as contas do mesmo nível e abaixo; a conta principal (superadmin) não aparece para os demais.
     const visibility: Prisma.UsuarioWhereInput = hideSuperAdminWhere(actor);
-    const where: Prisma.UsuarioWhereInput = { AND: [visibility], ...search, ...roleFilter, ...(query.status === 'inativo' ? { desativadoEm: { not: null } } : query.status === 'todos' ? {} : { desativadoEm: null }) };
+    const where: Prisma.UsuarioWhereInput = { AND: [visibility,...(actor.papel==='operacao'?[{OR:[{id:actor.id},{papel:{in:[PapelUsuario.cotista,PapelUsuario.afiliado]}}]}]:[])], ...search, ...roleFilter, ...(query.status === 'inativo' ? { desativadoEm: { not: null } } : query.status === 'todos' ? {} : { desativadoEm: null }) };
     const [items, total] = await Promise.all([
       this.prisma.usuario.findMany({ where, select: { id: true, nome: true, cpf: true, email: true, telefone: true, papel: true, statusKyc: true, desativadoEm: true, criadoEm: true, afiliado: { select: { id: true, codigoAfiliado: true, statusAprovacao: true, parentAfiliadoId: true } }, _count: { select: { cotasCompradas: true, auditorias: true } } }, orderBy: [{ nome: 'asc' }, { criadoEm: 'desc' }], skip, take }),
       this.prisma.usuario.count({ where }),
     ]);
-    return { items: items.map((item) => ({ ...item, cpf: formatCpf(item.cpf) })), pagination: { page, pageSize, total, pages: Math.ceil(total / pageSize) } };
+    return { items: items.map((item) => ({ ...item, podeAbrirFicha:canManage(actor,item), cpf: formatCpf(item.cpf) })), pagination: { page, pageSize, total, pages: Math.ceil(total / pageSize) } };
   }
 
   async updateUserRole(id: string, dto: UpdateUserRoleDto, user: AuthUser) {

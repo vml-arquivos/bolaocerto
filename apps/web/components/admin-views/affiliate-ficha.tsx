@@ -1,4 +1,5 @@
 'use client';
+import { SheetActions } from '../person-sheet';
 import Link from 'next/link';
 import { useCallback, useEffect, useState } from 'react';
 import { AdminDrawer } from '../admin-drawer';
@@ -34,6 +35,7 @@ export function AffiliateFicha({ id, notify, onClose, onEdit, onChanged }: { id:
   const active = contracts.filter((item) => item.status !== 'cancelado');
   const signed = active.filter((item) => item.status === 'assinado').length;
   return <AdminDrawer size="page" title="Ficha do afiliado" subtitle={u.nome} onClose={onClose} actions={onEdit && u.id ? <button type="button" className="admin-button admin-button-small admin-button-ghost" onClick={() => onEdit(u.id)}>Editar conta</button> : undefined}>
+    <SheetActions id={u.id} />
     {preview && <PdfPreview title={preview.numero} filename={`${preview.numero}.pdf`} load={() => fetchPdf(`/api/v1/admin/contratos/${preview.id}/pdf`)} onClose={() => setPreview(null)} />}
     <div className="ficha">
       <FichaHead

@@ -39,9 +39,43 @@ it('percorre lotes sem expor clientes, comprovantes ou receita', async () => {
           : [],
     },
   };
-  const result = await new PendingController(new ReportsService(db as never, {} as never)).list();
+  const result = await new PendingController(new ReportsService(db as never, {} as never)).list({
+    id: 'staff',
+    papel: 'operacao',
+    email: 'staff@example.test',
+  });
   expect(result.items).toHaveLength(101);
   expect(findMany.mock.calls[1][0].where.id.gt).toBe('99');
   expect(result.items[100]).toMatchObject({ temVenda: true, divergencias: 1, comprovanteExterno: true });
   expect(JSON.stringify(result)).not.toMatch(/privado|confirmadoCentavos|valorPago|comprador|email|cpf/i);
+});
+it('prioriza o criador e oculta dados do responsável de nível superior', async () => {
+  const db = {
+    bolao: {
+      findMany: async () =>
+        ['staff', 'admin'].map((id) => ({
+          id,
+          criadoPor: id,
+          criador: {
+            id,
+            papel: id === 'staff' ? 'operacao' : 'admin',
+            nome: 'Reservado',
+            email: 'teste@example.test',
+          },
+          concurso: {},
+          status: 'aberto',
+        })),
+    },
+    jogoBolao: { groupBy: async () => [] },
+    anexo: { groupBy: async () => [] },
+    cota: { groupBy: async () => [], findMany: async () => [] },
+  };
+  const result = await new ReportsService(db as never, {} as never).pending({
+    id: 'staff',
+    email: 'p@example.test',
+    papel: 'operacao',
+  });
+  expect(result.items[0]).toMatchObject({ minha: true, responsavel: 'Você' });
+  expect(result.items[1]).toMatchObject({ minha: false, responsavel: 'Responsável da equipe' });
+  expect(JSON.stringify(result)).not.toMatch(/Reservado|@example/);
 });

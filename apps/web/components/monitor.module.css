@@ -118,3 +118,16 @@
 .priority {display:inline-block;padding:5px 10px;border-radius:8px;background:#e5eefb;color:#224363;font-size:.85rem}
 .priority[data-level="0"] {color:#922733;background:#ffe7e9}
 .priority[data-level="1"] {color:#774609;background:#fff1d0}
+.callout {
+ display:flex; gap:12px; align-items:center; width:100%; box-sizing:border-box; padding:10px 14px;
+ margin:8px 0 12px; text-decoration:none; text-align:left; font:inherit; cursor:pointer;
+ background:#fff6de; color:#704000; border:1px solid #e4b24e; border-radius:12px;
+}
+.callout[data-urgent="true"]{background:#fff0eb;color:#84271a;border-color:#ed987c}
+.callout>span:first-child{display:grid;place-items:center;flex:none;width:26px;height:26px;border-radius:50%;color:white;background:#974200;font-weight:800}
+.callout>div {flex:1;min-width:0}
+.callout strong,.callout small,.callout b{display:block;color:inherit;line-height:1.4}
+.callout strong{font-size:.94rem}
+.callout small,.callout b{font-size:.82rem}
+.callout:hover,.callout:focus-visible{outline:2px solid currentColor;outline-offset:2px}
+@media(max-width:540px){.callout{gap:8px;padding:9px}.callout>b{max-width:86px}}

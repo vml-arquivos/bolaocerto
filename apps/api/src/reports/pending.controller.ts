@@ -1,5 +1,6 @@
 import { Controller, Get, Header, UseGuards } from '@nestjs/common';
-import { Roles } from '../auth/auth.decorators';
+import { AuthUser } from '../auth/auth.utils';
+import { CurrentUser, Roles } from '../auth/auth.decorators';
 import { JwtAuthGuard } from '../auth/jwt-auth.guard';
 import { RolesGuard } from '../auth/roles.guard';
 import { ReportsService } from './reports.service';
@@ -13,7 +14,7 @@ export class PendingController {
 
   @Get()
   @Header('Cache-Control', 'private, no-store')
-  list() {
-    return this.reports.pending();
+  list(@CurrentUser() actor: AuthUser) {
+    return this.reports.pending(actor);
   }
 }
