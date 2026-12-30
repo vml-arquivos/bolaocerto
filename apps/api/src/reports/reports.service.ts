@@ -1,5 +1,6 @@
+import { monitorPools, reconcileRow, selectedPools } from './pool-monitor';
 import { PROOF_TYPES } from '../attachments/proof';
-import { poolCode, poolCodeRange } from '../pools/pool-code';
+import { poolCode, poolCodeRange, receiptRange } from '../pools/pool-code';
 import { BadRequestException, Injectable, NotFoundException } from '@nestjs/common';
 import { Prisma, StatusComissao, StatusCota, StatusNotaFiscal, StatusPagamento, MetodoPagamento } from '@prisma/client';
 import { AuthUser } from '../auth/auth.utils';
@@ -108,6 +109,8 @@ export class ReportsService {
     if(!term) return {};
     const code=poolCodeRange(term);
     if(code)return {bolaoId:code};
+    const receipt=receiptRange(term);
+    if(receipt)return {id:receipt};
     const field={contains:term,mode:'insensitive' as const};
     return {OR:[{titularNome:field},{comprador:{nome:field}},{comprador:{email:field}},
       {pagamento:{pspTransactionId:field}}, {afiliadoReferencia:{usuario:{nome:field}}},
@@ -199,6 +202,7 @@ export class ReportsService {
     const out: string[] = [];
     const brDate = (value: string) => value.split('-').reverse().join('/');
     if (query.de || query.ate) out.push(`Período: ${query.de ? brDate(query.de) : 'início'} a ${query.ate ? brDate(query.ate) : 'hoje'}`);
+    if(query.selecao)out.push('Seleção de '+selectedPools(query.selecao).length+' bolão(ões)');
     if (query.situacaoBolao) out.push(query.situacaoBolao==='andamento'?'Bolões em andamento':'Bolões encerrados');
     if (query.busca?.trim()) out.push('Busca: '+query.busca.trim());
     if (query.status) out.push(`Cota: ${query.status}`);
@@ -297,10 +301,14 @@ export class ReportsService {
   /** Controle de cotas por bolão: vendidas, pagas, aguardando, livres, participantes e receita. */
   async pools(query: ReportQueryDto, admin?: AuthUser): Promise<Row[] | ReportFile | Preview | { json: true }> {
     const range = this.range(query);
+    const selection=query.selecao!==undefined?selectedPools(query.selecao):null;
     const pools = await this.prisma.bolao.findMany({ where: { ...(range ? { criadoEm: range } : {}),
+      ...(selection?{AND:[{id:{in:selection}}]}:{}),
       ...(query.bolaoId?{id:query.bolaoId}:{}),
       ...(query.situacaoBolao?{status:query.situacaoBolao==='andamento'?{in:['rascunho','aberto']}:{notIn:['rascunho','aberto']}}:{}) }, include: { concurso: true, grupo: { select: { nome: true } } }, orderBy: { criadoEm: 'desc' }, take: this.limit(query) > 500 ? 3000 : 300 });
     const ids = pools.map((pool) => pool.id);
+    if(selection && selection.length!==ids.length)throw new BadRequestException('A lista mudou. Atualize os bolões antes de exportar.');
+    const monitoring=query.monitor==='1'?await monitorPools(this.prisma,ids,new Date()):null;
     const grouped = await this.prisma.cota.groupBy({ by: ['bolaoId', 'status'], where: { bolaoId: { in: ids } }, _sum: { quantidade: true, valorPago: true } });
     const buyers = await this.prisma.cota.findMany({ where: { bolaoId: { in: ids }, status: { in: PAID_STATUSES } }, select: { bolaoId: true, compradorId: true } });
     const buyersByPool = new Map<string, Set<string>>();
@@ -313,6 +321,9 @@ export class ReportsService {
       const waiting = qty([StatusCota.reservada]);
       const unlimited = pool.cotasIlimitadas || pool.totalCotas === null;
       return {
+        ...(monitoring?{...monitoring.get(pool.id),corte:pool.concurso.cutoffAt,
+          registrado:Boolean(pool.registradoEm)||['registrado','apurado'].includes(pool.status),
+          comprovanteExterno:Boolean(pool.comprovanteUrl),teste:pool.teste,arquivado:Boolean(pool.arquivadoEm)}:{}),
         codigoBolao: poolCode(pool.id), id: pool.id, status: pool.status, modalidade: pool.concurso.modalidade, concurso: pool.concurso.numeroConcurso, sorteio: pool.concurso.dataSorteio, grupo: pool.grupo.nome,
         valorCota: Number(pool.valorCota), totalCotas: pool.totalCotas, cotasIlimitadas: pool.cotasIlimitadas,
         cotasPagas: paid, cotasAguardando: waiting, cotasCanceladas: qty([StatusCota.cancelada, StatusCota.estornada]),
@@ -325,7 +336,10 @@ export class ReportsService {
         liberado: pool.premioMinimoLiberacao === null ? null : Boolean(pool.liberadoEm) || Number(pool.concurso.valorEstimadoPremio ?? 0) >= Number(pool.premioMinimoLiberacao),
       };
     });
-    if (query.ordem) rows.splice(0, rows.length, ...sortReportRows(rows, query.ordem === 'nome' ? 'bolao' : query.ordem, 'grupo', 'sorteio'));
+    if(selection){
+      const rank=new Map(selection.map((id,i)=>[id,i]));
+      rows.sort((a,b)=>rank.get(String(a.id))!-rank.get(String(b.id))!);
+    } else if (query.ordem) rows.splice(0, rows.length, ...sortReportRows(rows, query.ordem === 'nome' ? 'bolao' : query.ordem, 'grupo', 'sorteio'));
     if (!admin || !query.formato || query.formato === 'json') return rows;
     const columns: Column[] = [
       { key: 'codigoBolao', header: 'Código BL', width: 29 }, { key: 'modalidade', header: 'Modalidade' }, { key: 'concurso', header: 'Concurso', type: 'int', width: 11 }, { key: 'sorteio', header: 'Sorteio', type: 'date' }, { key: 'grupo', header: 'Grupo', width: 22 },
@@ -420,6 +434,9 @@ export class ReportsService {
     }, orderBy: [{ titularNome: 'asc' }, { criadoEm: 'asc' }] });
     const rows = shares.map((share) => ({
       ...this.shareRow(share, full), comprador: share.comprador.nome,
+      valorPagoCota:share.valorPago==null?null:Number(share.valorPago),
+      cobranca:share.pagamento?.pspTransactionId??null,
+      divergencia:reconcileRow(share.status,share.valorPago,share.pagamento),
       notaStatus: share.pagamento?.notaFiscal?.status ?? null,
       notaNumero: share.pagamento?.notaFiscal?.numero ?? null,
     }));

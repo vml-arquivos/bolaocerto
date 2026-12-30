@@ -12,3 +12,9 @@ export function poolCodeRange(term?: string) {
   const prefix = (match[1] + '-' + match[2]).toLowerCase();
   return { gte: prefix + '-0000-0000-000000000000', lte: prefix + '-ffff-ffff-ffffffffffff' };
 }
+
+// O recibo usa os oito primeiros dígitos da cota. Pode haver mais de um resultado.
+export function receiptRange(term?:string){
+ const part=/^BL-?([a-f0-9]{8})$/i.exec(term?.trim()??'')?.[1]?.toLowerCase();
+ return part?{gte:part+'-0000-0000-0000-000000000000',lte:part+'-ffff-ffff-ffff-ffffffffffff'}:null;
+}

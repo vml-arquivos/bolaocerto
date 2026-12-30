@@ -1,6 +1,6 @@
 import { HistoryQueryDto } from './admin.dto';
 import { readHistory, readPanel, requireOwner } from './history';
-import { poolCodeRange } from '../pools/pool-code';
+import { poolCodeRange, receiptRange } from '../pools/pool-code';
 import { MODALITY_NAMES } from '../reports/pdf.util';
 import { buildInsights } from './dashboard-insights';
 import { buildCommissionStatement, statementRange } from './commission-statement';
@@ -404,7 +404,7 @@ export class AdminService {
     const where: Prisma.CotaWhereInput = {
       ...(query.status ? { status: query.status as StatusCota } : {}),
       // Busca por quem comprou (nome, e-mail ou CPF) ou pelo afiliado que vendeu.
-      ...(poolCodeRange(term) ? {bolaoId:poolCodeRange(term)!} : term ? { OR: [
+      ...(poolCodeRange(term) ? {bolaoId:poolCodeRange(term)!} : receiptRange(term)?{id:receiptRange(term)!}:term ? { OR: [
         ...(/^[a-f0-9]{8}-(?:[a-f0-9]{4}-){3}[a-f0-9]{12}$/i.test(term)?[{id:term},{pagamento:{id:term}}]:[]),
         { titularNome: { contains: term, mode: 'insensitive' } },
         ...(digits.length >= 3 ? [{ titularCpf: { contains: digits } }] : []),
@@ -432,7 +432,7 @@ export class AdminService {
     // Busca por quem comprou (nome, e-mail ou CPF), pelo afiliado que vendeu ou pelo código da transação.
     const term = query.busca?.trim();
     const digits = term?.replace(/\D/g, '') ?? '';
-    const search: Prisma.PagamentoWhereInput = poolCodeRange(term)?{cota:{bolaoId:poolCodeRange(term)!}}:term ? { OR: [
+    const search: Prisma.PagamentoWhereInput = poolCodeRange(term)?{cota:{bolaoId:poolCodeRange(term)!}}:receiptRange(term)?{cotaId:receiptRange(term)!}:term ? { OR: [
       { cota: { comprador: { nome: { contains: term, mode: 'insensitive' } } } },
       { cota: { comprador: { email: { contains: term, mode: 'insensitive' } } } },
       { cota: { titularNome: { contains: term, mode: 'insensitive' } } },
@@ -447,7 +447,7 @@ export class AdminService {
     const summaryWhere: Prisma.PagamentoWhereInput = { ...where, status: undefined };
     const summary = this.prisma.pagamento.groupBy({ by: ['status'], where: summaryWhere, _count: { _all: true }, _sum: { valorBruto: true, valorTaxaAdmin: true, valorComissaoAfiliado: true } })
       .then((rows) => Object.fromEntries(rows.map((row) => [row.status, { quantidade: row._count._all, valor: (row._sum.valorBruto ?? new Prisma.Decimal(0)).toFixed(2), taxa: (row._sum.valorTaxaAdmin ?? new Prisma.Decimal(0)).toFixed(2), comissao: (row._sum.valorComissaoAfiliado ?? new Prisma.Decimal(0)).toFixed(2) }]))).catch(() => null);
-    const orderBy: Prisma.PagamentoOrderByWithRelationInput[] = query.ordem === 'nome' ? [{ cota: { comprador: { nome: 'asc' } } }, { criadoEm: 'desc' }] : [{ criadoEm: 'desc' }];
+    const orderBy: Prisma.PagamentoOrderByWithRelationInput[] = query.ordem === 'nome' ? [{ cota: { comprador: { nome: 'asc' } } }, { criadoEm: 'desc' }] : [{ criadoEm: 'desc' },{id:'desc'}];
     const [items, total] = await Promise.all([
       this.prisma.pagamento.findMany({ where, include: { cota: { include: { bolao: { include: { concurso: true, grupo: { select: { nome: true } } } }, comprador: { select: { nome: true, email: true } }, afiliadoReferencia: { select: { codigoAfiliado: true, usuario: { select: { nome: true } } } } } } }, orderBy, skip, take }),
       this.prisma.pagamento.count({ where }),

@@ -3,6 +3,8 @@ import { IsIn, IsString, MaxLength, IsOptional, IsUUID, Matches } from 'class-va
 const DATE = /^\d{4}-\d{2}-\d{2}$/;
 
 export class ReportQueryDto {
+  @IsOptional() @IsIn(['1']) monitor?: string;
+  @IsOptional() @IsString() @MaxLength(6400) @Matches(/^[A-Za-z0-9_-]+$/) selecao?: string;
   @IsOptional() @IsIn(['1']) previa?: string;
   @IsOptional() @IsString() @MaxLength(140) busca?: string;
   @IsOptional() @IsIn(['andamento','encerrados']) situacaoBolao?: string;

@@ -1,4 +1,6 @@
 'use client';
+import css from './monitor.module.css';
+import {actions,classify,encodeSelection,lookupFields,matchesParticipant,moneySum} from '../lib/monitor';
 import { SaleReview } from './sale-review';
 
 import { PoolOverview } from './pool-overview';
@@ -273,57 +275,94 @@ export function ClientFicha({ id, onClose, onChanged, notify, onEdit }: { id: st
 /* Controle de cotas por bolão                                                */
 /* -------------------------------------------------------------------------- */
 
-const FILTERS: Array<[string, string]> = [['todos', 'Todas'], ['pagas', 'Pagas'], ['aguardando', 'Aguardando pagamento'], ['canceladas', 'Canceladas']];
+const FILTERS: Array<[string, string]> = [['todos', 'Todas'], ['pagas', 'Pagas'], ['aguardando', 'Aguardando pagamento'], ['canceladas', 'Canceladas'],['divergencias','Divergências'],['fiscal','Notas a conferir'],['vencidas','Reservas vencidas']];
 
 export function PoolControlView({ notify }: { notify: Notify }) {
-  const [term, setTerm] = useState('');
-  const requested = useSearchParams().get('bolao');
-  const [pools, setPools] = useState<Rec[]>([]);
-  const [loading, setLoading] = useState(true);
-  const [selected, setSelected] = useState<string | null>(null);
-
-  const closePool = useCallback(() => setSelected(null), []);
-  useEffect(() => {
-    if (requested && /^[a-f0-9]{8}-(?:[a-f0-9]{4}-){3}[a-f0-9]{12}$/i.test(requested)) setSelected(requested);
-  }, [requested]);
-  const visible = pools.filter(pool => matchesSheet(term, [pool.id, poolCode(pool.id), pool.grupo, pool.concurso, modalityNames[pool.modalidade], pool.modalidade]));
-
-  const load = useCallback(async () => {
+  const [term,setTerm]=useState('');
+  const requested=useSearchParams().get('bolao');
+  const [pools,setPools]=useState<Rec[]>([]);
+  const [loading,setLoading]=useState(true);
+  const [selected,setSelected]=useState<string|null>(null);
+  const [focus,setFocus]=useState('todos');
+  const [only,setOnly]=useState('');
+  const [group,setGroup]=useState('');
+  const [order,setOrder]=useState('prioridade');
+  const [error,setError]=useState('');
+  const [stamp,setStamp]=useState(0);
+  const seq=useRef(0);
+  const open=(id:string,key='todos')=>{setFocus(key);setSelected(id)};
+  const closePool=useCallback(()=>{setSelected(null);setFocus('todos')},[]);
+  useEffect(()=>{if(requested&&/^[a-f0-9]{8}-(?:[a-f0-9]{4}-){3}[a-f0-9]{12}$/i.test(requested))setSelected(requested)},[requested]);
+  const load=useCallback(async()=>{
+    const id=++seq.current;
     setLoading(true);
-    try { setPools(await api<Rec[]>('/api/v1/admin/relatorios/boloes')); }
-    catch (failure) { notify('error', failure instanceof Error ? failure.message : 'Não foi possível carregar os bolões.'); }
-    finally { setLoading(false); }
-  }, [notify]);
-  useEffect(() => { void load(); }, [load]);
-
-  const totals = pools.reduce((acc, pool) => ({ pagas: acc.pagas + Number(pool.cotasPagas ?? 0), aguardando: acc.aguardando + Number(pool.cotasAguardando ?? 0), receita: acc.receita + Number(pool.receita ?? 0), aReceber: acc.aReceber + Number(pool.aReceber ?? 0) }), { pagas: 0, aguardando: 0, receita: 0, aReceber: 0 });
-
+    try{
+      const result=await api<Rec[]>('/api/v1/admin/relatorios/boloes?monitor=1');
+      if(id!==seq.current)return;
+      setPools(result);setStamp(Date.now());setError('');
+    }catch(e){if(id===seq.current)setError('Falha ao atualizar. '+(e instanceof Error?e.message:''))}
+    finally{if(id===seq.current)setLoading(false)}
+  },[]);
+  useEffect(()=>{void load();return ()=>{seq.current++}},[load]);
+  const filtered=pools.filter(p=>matchesSheet(term,[p.id,poolCode(p.id),p.grupo,p.concurso,modalityNames[p.modalidade],p.modalidade])&&(!group||(group==='ativos'?['aberto','fechado','rascunho'].includes(p.status)&&!p.arquivado&&!p.teste:group==='teste'?p.teste:group==='arquivo'?p.arquivado:p.status===group)));
+  const marked=filtered.map(pool=>({pool,reasons:classify(pool,stamp)}));
+  const count=(key:string)=>marked.filter(x=>x.reasons.some(r=>r.key===key)).length;
+  const chosen=marked.filter(x=>!only||(only==='critico'?x.reasons.some(r=>r.priority===0):x.reasons.some(r=>r.key===only)));
+  if(order==='prioridade')chosen.sort((a,b)=>(a.reasons[0]?.priority??3)-(b.reasons[0]?.priority??3)||Date.parse(a.pool.corte)-Date.parse(b.pool.corte));
+  if(order==='sorteio')chosen.sort((a,b)=>Date.parse(a.pool.sorteio)-Date.parse(b.pool.sorteio));
+  if(order==='receita')chosen.sort((a,b)=>Number(b.pool.receita)-Number(a.pool.receita));
+  const visible=chosen.map(x=>x.pool);
+  const selection=encodeSelection(visible.map(p=>p.id));
+  const totals={pagas:moneySum(visible,'cotasPagas'),aguardando:moneySum(visible,'cotasAguardando'),receita:moneySum(visible,'receita'),aReceber:moneySum(visible,'aReceber')};
   return <>
-    <div className="admin-page-heading"><div><h1>Acompanhar bolão</h1></div></div>
-    {selected && <PoolDetail key={selected} id={selected} onClose={closePool} onChanged={() => void load()} notify={notify} />}
+    <div className="admin-page-heading"><div><h1>Acompanhar bolão</h1></div><button className="admin-button" disabled={loading} onClick={()=>void load()}>{loading?'Atualizando…':'Atualizar'}</button></div>
+    {selected&&<PoolDetail key={selected} initialFocus={focus} id={selected} onClose={closePool} onChanged={load} notify={notify}/>}
+    {error&&<p role="alert" className={css.problem}>{error} {stamp?'Exibindo a última consulta.':''}</p>}
+    <section className={css.panel} aria-label="Prioridades dos bolões">
+    <h2>O que precisa de atenção</h2>
+    <p>Selecione um tema para filtrar. Clique no aviso de um bolão para conferir a ficha. Um bolão pode ter vários avisos.</p>
+    <div className={css.tools}>
+      <input type="search" aria-label="Localizar bolão por código BL, modalidade, concurso ou grupo" placeholder="Código BL, modalidade, concurso ou grupo" value={term} onChange={e=>setTerm(e.target.value)}/>
+      <select aria-label="Situação do bolão" value={group} onChange={e=>setGroup(e.target.value)}><option value="">Todas as situações</option><option value="ativos">Em andamento sem testes e arquivados</option>{['rascunho','aberto','fechado','registrado','apurado','cancelado','teste','arquivo'].map(x=><option key={x} value={x}>{x==='arquivo'?'Arquivados':x[0]!.toUpperCase()+x.slice(1)}</option>)}</select>
+      <select aria-label="Ordenar bolões" value={order} onChange={e=>setOrder(e.target.value)}><option value="prioridade">Prioridade e prazo</option><option value="sorteio">Data do sorteio (crescente)</option><option value="receita">Maior receita</option><option value="cadastro">Cadastro recente</option></select>
+      <button className="admin-button" onClick={()=>{setOnly('');setTerm('');setGroup('');setOrder('prioridade')}}>Limpar filtros</button>
+    </div>
+    <div className={css.bar}>
+      <button aria-pressed={!only} onClick={()=>setOnly('')}>Todos <b>{filtered.length}</b></button>
+      <button aria-pressed={only==='critico'} onClick={()=>setOnly(only==='critico'?'':'critico')}>Urgentes <b>{marked.filter(x=>x.reasons.some(r=>r.priority===0)).length}</b></button>
+      {actions.map(([key,title])=><button key={key} aria-pressed={only===key} onClick={()=>setOnly(only===key?'':key)}>{title} <b>{count(key)}</b></button>)}
+    </div>
+    <small aria-live="polite">{visible.length} de {pools.length} bolões carregados · Indicadores e exportação da seleção acompanham o filtro. {stamp?'Atualizado em '+dateTime(new Date(stamp).toISOString()):''}</small>
+    {pools.length===300&&<p>Exibindo os 300 cadastros mais recentes.</p>}
+    {pools.length===300&&!loading&&!error&&<details><summary>Relatório geral sem filtros (até 3.000 bolões)</summary><ExportBar path="/api/v1/admin/relatorios/boloes" id="controle-geral" onError={text=>notify('error',text)}/></details>}
+    </section>
     <div className="admin-kpi-grid admin-kpi-grid-four">
-      <Kpi label="Bolões" value={pools.length} tone="blue" />
+      <Kpi label="Bolões" value={visible.length} tone="blue" />
       <Kpi label="Cotas pagas" value={totals.pagas} hint={`${totals.aguardando} aguardando pagamento`} tone="green" />
       <Kpi label="Receita paga" value={brl(totals.receita)} tone="violet" />
       <Kpi label="A receber" value={brl(totals.aReceber)} tone="amber" />
     </div>
-    <Panel title="Bolões e ocupação das cotas" action={<ExportBar path="/api/v1/admin/relatorios/boloes" id="controle-cotas" onError={(text) => notify('error', text)} />}>
-      {loading && <div className="admin-spinner" aria-label="Carregando" />}
-      <label className="admin-field"><span>Localizar bolão por código BL, modalidade, concurso ou grupo</span>
-        <input type="search" placeholder="Ex. BL-3F7C7BD7-E6A8" value={term} onChange={e => setTerm(e.target.value)} />
-      </label>
-      <small aria-live="polite">{visible.length} de {pools.length} bolões carregados · A busca filtra a tabela. Indicadores e arquivos incluem a lista geral.</small>
-      <Table minWidth={1200}><thead><tr><th>Bolão</th><th>Sorteio</th><th>Situação</th><th>Ocupação</th><th>Pagas</th><th>Aguardando</th><th>Livres</th><th>Participantes</th><th>A receber</th><th>Receita</th><th></th></tr></thead><tbody>{visible.map((pool) => <tr key={pool.id}><td><span className="bl-pool-code">{poolCode(pool.id)}</span><strong>{modalityNames[pool.modalidade] ?? pool.modalidade} #{pool.concurso}</strong><small>{pool.grupo} · {brl(pool.valorCota)}/cota</small></td><td className="td-date">{dateTime(pool.sorteio)}</td><td><span className={chip(pool.status)}>{label(pool.status)}</span> <ReleaseBadge release={pool.gatilhoLiberacao === null ? null : { condicional: true, liberado: pool.liberado, gatilho: pool.gatilhoLiberacao }} /></td><td style={{ minWidth: 130 }}>{pool.percentualVendido === null ? 'Ilimitadas' : <><Progress value={pool.percentualVendido} tone={pool.percentualVendido >= 100 ? 'green' : 'blue'} /><small>{pool.percentualVendido}% de {pool.totalCotas}</small></>}</td><td><strong>{pool.cotasPagas}</strong></td><td>{pool.cotasAguardando}</td><td>{pool.cotasLivres === null ? '∞' : pool.cotasLivres}</td><td>{pool.participantes}</td><td className="td-nowrap">{brl(pool.aReceber)}</td><td><strong>{brl(pool.receita)}</strong></td><td><button className="admin-button admin-button-small" onClick={() => setSelected(pool.id)}>Abrir</button></td></tr>)}</tbody></Table>
-      {!loading && !visible.length && <Empty text={term ? "Nenhum bolão encontrado com esta busca" : "Nenhum bolão cadastrado"} />}
+    <Panel title="Bolões e ocupação das cotas" action={selection&&!loading&&!error?<ExportBar path="/api/v1/admin/relatorios/boloes" params={{selecao:selection}} id="controle-cotas" onError={text=>notify('error',text)}/>:undefined}>
+    {loading&&<div className="admin-spinner" aria-label="Carregando"/>}
+      <Table minWidth={1200}><thead><tr><th>Bolão</th><th>Sorteio</th><th>Situação</th><th>Ocupação</th><th>Pagas</th><th>Aguardando</th><th>Livres</th><th>Participantes</th><th>A receber</th><th>Receita</th><th></th></tr></thead><tbody>{chosen.map(({pool,reasons}) => <tr key={pool.id}><td><button className="admin-button admin-button-small" onClick={()=>open(pool.id)}>{poolCode(pool.id)}</button>{pool.teste&&<small>Teste</small>}{pool.arquivado&&<small>Arquivado</small>}<strong>{modalityNames[pool.modalidade] ?? pool.modalidade} #{pool.concurso}</strong><small>{pool.grupo} · {brl(pool.valorCota)}/cota</small></td><td className="td-date">{dateTime(pool.sorteio)}<small>Limite {dateTime(pool.corte)}</small></td><td><span className={chip(pool.status)}>{label(pool.status)}</span> <ReleaseBadge release={pool.gatilhoLiberacao === null ? null : { condicional: true, liberado: pool.liberado, gatilho: pool.gatilhoLiberacao }} />{reasons.map(r=><button key={r.key} className={css.issue} data-level={r.priority} onClick={()=>open(pool.id,r.key)}>{r.label} ›</button>)}</td><td style={{ minWidth: 130 }}>{pool.percentualVendido === null ? 'Ilimitadas' : <><Progress value={pool.percentualVendido} tone={pool.percentualVendido >= 100 ? 'green' : 'blue'} /><small>{pool.percentualVendido}% de {pool.totalCotas}</small></>}</td><td><strong>{pool.cotasPagas}</strong></td><td>{pool.cotasAguardando}</td><td>{pool.cotasLivres === null ? '∞' : pool.cotasLivres}</td><td>{pool.participantes}</td><td className="td-nowrap">{brl(pool.aReceber)}</td><td><strong>{brl(pool.receita)}</strong>{pool.divergencias>0&&<small className={css.problem}>Confirmado {brl(pool.confirmadoCentavos/100)}</small>}</td><td><button className="admin-button admin-button-small" onClick={() => open(pool.id)}>Abrir</button></td></tr>)}</tbody></Table>
+      {!loading && !error && !visible.length && <Empty text={pools.length ? "Nenhum bolão encontrado com esta busca" : "Nenhum bolão cadastrado"} />}
     </Panel>
   </>;
 }
 
-export function PoolDetail({ id, onClose, onChanged, notify, onRegister }: { onRegister?: () => void; id: string; onClose: () => void; onChanged: () => void; notify: Notify }) {
+export function PoolDetail({ id, onClose, onChanged, notify, onRegister,initialFocus='todos' }: { initialFocus?:string; onRegister?: () => void; id: string; onClose: () => void; onChanged: () => void; notify: Notify }) {
   const [data, setData] = useState<Rec | null>(null);
   const attachmentCount = useRef<number | null>(null);
   const [person, setPerson] = useState('');
-  const [filter, setFilter] = useState('todos');
+  const [filter, setFilter] = useState(()=>FILTERS.some(([k])=>k===initialFocus)?initialFocus:'todos');
+  const ready=!!data;
+  useEffect(()=>{
+    if(!ready||initialFocus==='todos')return;
+    const anchor=initialFocus==='prova'?'bl-files':initialFocus==='jogos'?'bl-games':['fiscal','divergencias','vencidas'].includes(initialFocus)?'bl-participants':'bl-issues';
+    const node=document.getElementById(anchor);
+    if(anchor==='bl-games'&&node?.parentElement instanceof HTMLDetailsElement)node.parentElement.open=true;
+    node?.focus();
+  },[ready,initialFocus]);
   const [busy, setBusy] = useState(false);
 
   const load = useCallback(async () => {
@@ -335,8 +374,8 @@ export function PoolDetail({ id, onClose, onChanged, notify, onRegister }: { onR
   const refreshProof = useCallback((count: number) => {
     const before = attachmentCount.current;
     attachmentCount.current = count;
-    if (before !== null && before !== count) void load();
-  }, [load]);
+    if (before !== null && before !== count) { void load(); onChanged(); }
+  }, [load, onChanged]);
 
   async function release() {
     if (!window.confirm('Liberar as cotas deste bolão agora, mesmo sem o prêmio ter atingido o gatilho?')) return;
@@ -348,11 +387,7 @@ export function PoolDetail({ id, onClose, onChanged, notify, onRegister }: { onR
   if (!data) return <AdminDrawer size="page" title="Abrindo bolão…" onClose={onClose}><div className="admin-spinner" aria-label="Carregando" /></AdminDrawer>;
   const summary = data.resumo ?? {}; const gate = data.liberacao ?? {};
   const rows: Rec[] = (data.linhas ?? []).filter((row: Rec) => {
-    if (!matchesSheet(person, [row.comprador, row.participante, row.cpf, row.email, row.telefone, row.afiliado, row.afiliadoNome])) return false;
-    if (filter === 'pagas') return row.statusPagamento === 'confirmado';
-    if (filter === 'aguardando') return String(row.statusCota).startsWith('reservada');
-    if (filter === 'canceladas') return ['cancelada', 'estornada'].includes(String(row.statusCota));
-    return true;
+    return matchesSheet(person,lookupFields(row))&&matchesParticipant(row,filter);
   });
   return <AdminDrawer size="page" title={`${poolCode(id)} · ${modalityNames[summary.modalidade] ?? summary.modalidade} · concurso ${summary.concurso}`} subtitle={`${summary.grupo} · sorteio ${dateTime(summary.sorteio)} · cota ${brl(summary.valorCota)} · taxa de administração ${summary.taxaAdministracaoPct}%`} onClose={onClose} actions={<ExportBar path={`/api/v1/admin/relatorios/boloes/${id}`} id={`bolao-${poolCode(id)}`} small={false} onError={(text) => notify('error', text)} />}>
     <div className="admin-row-actions">
@@ -371,12 +406,13 @@ export function PoolDetail({ id, onClose, onChanged, notify, onRegister }: { onR
     </div>
     <PoolOverview data={data} id={id} />
     <h3 className="admin-subtitle" id="bl-participants" tabIndex={-1}>Compradores e titulares</h3>
-    <label className="admin-field"><span>Buscar por comprador, titular, CPF, contato ou afiliado</span>
+    <label className="admin-field"><span>Buscar por comprador, titular, CPF, contato, afiliado, recibo ou transação</span>
       <input type="search" value={person} onChange={e => setPerson(e.target.value)} />
     </label>
-    <small aria-live="polite">{rows.length} de {data.linhas?.length ?? 0} registros · A exportação inclui todo o bolão.</small>
-    <div className="admin-chip-row" role="tablist" aria-label="Filtro de participantes">{FILTERS.map(([key, title]) => <button key={key} role="tab" aria-selected={filter === key} className={`admin-chip-button ${filter === key ? 'is-current' : ''}`} onClick={() => setFilter(key)}>{title}</button>)}</div>
-    <Table minWidth={1100}><thead><tr><th>Comprador / titular</th><th>CPF do titular</th><th>Contato do comprador</th><th>Cotas</th><th>Valor</th><th>Cota</th><th>Pagamento</th><th>Forma</th><th>Pago em</th><th>Afiliado</th><th>Comissão</th><th>Nota fiscal</th></tr></thead><tbody>{rows.map((row, index) => <tr key={index}><td><SaleReview row={row}/><strong>{row.comprador || row.participante}</strong>{row.comprador && row.participante !== row.comprador && <small>Titular · {row.participante}</small>}</td><td>{row.cpf}</td><td>{row.telefone ?? '—'}<small>{row.email}</small></td><td>{row.quantidade}</td><td className="td-nowrap">{brl(row.valorTotal)}</td><td><span className={chip(row.statusCota)}>{label(row.statusCota)}</span></td><td><span className={chip(row.statusPagamento)}>{label(row.statusPagamento)}</span></td><td>{label(row.metodo)}</td><td className="td-date">{dateTime(row.pagoEm)}</td><td>{row.afiliadoNome || row.afiliado || '—'}</td><td>{row.comissao == null ? '—' : brl(row.comissao)}<small>{label(row.statusComissao)}</small></td><td>{label(row.notaStatus)}{row.notaNumero && <small>Nº {row.notaNumero}</small>}</td></tr>)}</tbody></Table>
+    <div className={css.bar}><button onClick={()=>{setPerson('');setFilter('todos')}}>Limpar filtros</button>
+    <small aria-live="polite">{rows.length} de {data.linhas?.length ?? 0} registros · Confirmado na seleção {brl(moneySum(rows.filter(r=>r.statusPagamento==='confirmado'),'valorTotal'))} · A exportação da ficha inclui todo o bolão.</small></div>
+    <div className="admin-chip-row" role="tablist" aria-label="Filtro de participantes">{FILTERS.map(([key, title]) => <button key={key} role="tab" aria-selected={filter === key} className={`admin-chip-button ${filter === key ? 'is-current' : ''}`} onClick={() => setFilter(key)}>{title} · {(data.linhas??[]).filter((r:Rec)=>matchesParticipant(r,key)&&matchesSheet(person,lookupFields(r))).length}</button>)}</div>
+    <Table minWidth={1100}><thead><tr><th>Comprador / titular</th><th>CPF do titular</th><th>Contato do comprador</th><th>Cotas</th><th>Valor</th><th>Cota</th><th>Pagamento</th><th>Forma</th><th>Pago em</th><th>Afiliado</th><th>Comissão</th><th>Nota fiscal</th></tr></thead><tbody>{rows.map((row, index) => <tr key={index}><td>{row.divergencia&&<span className={css.problem}>{row.divergencia} · Valor na cota {row.valorPagoCota==null?'não informado':brl(row.valorPagoCota)}</span>}<SaleReview row={row}/><strong>{row.comprador || row.participante}</strong>{row.comprador && row.participante !== row.comprador && <small>Titular · {row.participante}</small>}</td><td>{row.cpf}</td><td>{row.telefone ?? '—'}<small>{row.email}</small></td><td>{row.quantidade}</td><td className="td-nowrap">{brl(row.valorTotal)}</td><td><span className={chip(row.statusCota)}>{label(row.statusCota)}</span></td><td><span className={chip(row.statusPagamento)}>{label(row.statusPagamento)}</span></td><td>{label(row.metodo)}</td><td className="td-date">{dateTime(row.pagoEm)}</td><td>{row.afiliadoNome || row.afiliado || '—'}</td><td>{row.comissao == null ? '—' : brl(row.comissao)}<small>{label(row.statusComissao)}</small></td><td>{label(row.notaStatus)}{row.notaNumero && <small>Nº {row.notaNumero}</small>}</td></tr>)}</tbody></Table>
     {!rows.length && <Empty text="Nenhum participante neste filtro" />}
     <h3 className="admin-subtitle" id="bl-files" tabIndex={-1}>Comprovantes e jogos registrados</h3>
     <AttachmentsPanel poolId={id} notify={notify} onChange={refreshProof} />

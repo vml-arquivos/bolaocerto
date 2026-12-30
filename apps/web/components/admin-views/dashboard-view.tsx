@@ -1,5 +1,6 @@
 'use client';
 
+import {SaleFinder} from '../sale-finder';
 import Link from 'next/link';
 import { HealthPanel } from '../admin-health';
 import { RankingTop } from '../ranking-top';
@@ -13,6 +14,7 @@ export function DashboardView({ ctx }: { ctx: AdminCtx }) {
   const { kpis, dashboard, period, setPeriod, busy, syncContests } = ctx;
   return <>
     <SectionHeading title="Resumo" action={<div className="admin-heading-actions"><select value={period} onChange={(event) => setPeriod(event.target.value)} aria-label="Período"><option value="hoje">Hoje</option><option value="7d">Últimos 7 dias</option><option value="30d">Últimos 30 dias</option><option value="mes">Este mês</option></select><button className="admin-button admin-button-primary" onClick={syncContests} disabled={busy}>Atualizar sorteios</button></div>} />
+    <SaleFinder />
     <HealthPanel />
     <div className="admin-kpi-grid"><Kpi label="Usuários" value={kpis.usuarios ?? 0} /><Kpi label="Bolões abertos" value={kpis.boloesAbertos ?? 0} hint={`${kpis.boloesFechados ?? 0} fechados`} tone="violet" /><Kpi label="Cotas pagas" value={kpis.unidadesPagas ?? kpis.cotasPagas ?? 0} hint={`${kpis.unidadesReservadas ?? kpis.cotasReservadas ?? 0} reservadas`} tone="green" /><Kpi label="Arrecadação" value={money(kpis.arrecadacao)} tone="amber" /><Kpi label="Comissões pendentes" value={money(kpis.comissoesPendentes)} hint={`${kpis.afiliadosAtivos ?? 0} afiliados ativos`} tone="rose" /></div>
     <Panel title="Gráficos e indicadores" description="Vendas, origem, funil de pagamento, modalidades, bolões e horários do período escolhido no topo." className="admin-panel-insights"><DashboardInsights period={period} /></Panel>

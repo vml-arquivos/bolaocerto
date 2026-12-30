@@ -1,5 +1,6 @@
 'use client';
 
+import { ReportReview } from './report-review';
 import { ReactNode, useState } from 'react';
 import { authenticatedFetch as authFetch } from '../lib/client-api';
 
@@ -68,16 +69,20 @@ export function Progress({ value, tone = 'blue' }: { value: number | null | unde
 /** Botões de exportação (PDF, planilha XLSX e CSV) para qualquer rota de relatório do painel. */
 export function ExportBar({ path, params = {}, id, onError, small = true }: { path: string; params?: Record<string, string>; id: string; onError?: (message: string) => void; small?: boolean }) {
   const [busy, setBusy] = useState('');
+  const [review,setReview]=useState(false);
+  const [failure,setFailure]=useState('');
   async function run(format: 'pdf' | 'xlsx' | 'csv') {
-    setBusy(format);
+    setBusy(format);setFailure('');
     try {
       const search = new URLSearchParams({ ...params, formato: format });
       await downloadFile(`${path}${path.includes('?') ? '&' : '?'}${search.toString()}`, `${id}.${format}`);
-    } catch (failure) { onError?.(failure instanceof Error ? failure.message : 'Falha ao exportar.'); }
+    } catch (failure) { const message=failure instanceof Error ? failure.message : 'Falha ao exportar.';setFailure(message);onError?.(message); }
     finally { setBusy(''); }
   }
   const size = small ? 'admin-button admin-button-small' : 'admin-button';
   return <div className="admin-row-actions" aria-label="Exportar">
+    {path.startsWith('/api/v1/admin/relatorios/boloes')&&<button type="button" className={size} disabled={!!busy} onClick={()=>{setFailure('');setReview(true)}}>Prévia</button>}
+    {review&&<ReportReview url={path+'?'+new URLSearchParams(params).toString()} busy={!!busy} downloadError={failure} fetcher={authFetch} download={run} close={()=>setReview(false)}/>}
     <button className={`${size} admin-button-secondary`} disabled={Boolean(busy)} onClick={() => void run('pdf')}>{busy === 'pdf' ? 'Gerando…' : 'PDF'}</button>
     <button className={size} disabled={Boolean(busy)} onClick={() => void run('xlsx')}>{busy === 'xlsx' ? 'Gerando…' : 'Planilha (XLSX)'}</button>
     <button className={`${size} admin-button-ghost`} disabled={Boolean(busy)} onClick={() => void run('csv')}>{busy === 'csv' ? 'Gerando…' : 'CSV'}</button>
