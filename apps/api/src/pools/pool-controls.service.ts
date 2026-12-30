@@ -1,3 +1,4 @@
+import { validUncollected } from '../shares/credit';
 import { ConflictException, ForbiddenException, Injectable, NotFoundException } from '@nestjs/common';
 import { Prisma, StatusBolao, StatusComissao, StatusCota, StatusNotaFiscal, StatusPagamento } from '@prisma/client';
 import { AuthUser } from '../auth/auth.utils';
@@ -81,7 +82,7 @@ export class PoolControlsService {
     if (!pool) throw new NotFoundException('Bolão não encontrado.');
     const shares = await this.prisma.cota.findMany({
       where: { bolaoId: id },
-      select: { id: true, status: true, quantidade: true, valorPago: true, titularNome: true, compradorId: true, afiliadoReferenciaId: true, expiraReservaEm: true,
+      select: { id: true, status: true, quantidade: true, valorPago: true, origemVenda:true, titularNome: true, compradorId: true, afiliadoReferenciaId: true, expiraReservaEm: true,
         pagamento: { select: { id: true, status: true, valorBruto: true, valorTaxaAdmin: true, valorComissaoAfiliado: true, notaFiscal: { select: { status: true, numero: true } } } },
         comissao: { select: { status: true, valor: true } } },
     });
@@ -99,7 +100,7 @@ export class PoolControlsService {
     if (!pool.cotasIlimitadas && pool.totalCotas !== null && expected > pool.totalCotas) itens.push({ nivel: 'erro', titulo: 'Mais cotas vendidas do que o total do bolão', detalhe: `${expected} de ${pool.totalCotas}.` });
 
     // 2) Pagamentos.
-    const paidWithoutPayment = paid.filter((share) => share.pagamento?.status !== StatusPagamento.confirmado);
+    const paidWithoutPayment = paid.filter((share) => !validUncollected(share.origemVenda,share.valorPago,share.pagamento) && share.pagamento?.status !== StatusPagamento.confirmado);
     if (paidWithoutPayment.length) itens.push({ nivel: 'erro', titulo: 'Cota paga sem pagamento confirmado', detalhe: paidWithoutPayment.slice(0, 5).map((share) => share.titularNome).join(', ') });
     const orphanPayments = shares.filter((share) => share.pagamento?.status === StatusPagamento.confirmado && !PAID.includes(share.status));
     if (orphanPayments.length) itens.push({ nivel: 'erro', titulo: 'Pagamento confirmado em cota que não está paga', detalhe: orphanPayments.slice(0, 5).map((share) => `${share.titularNome} (${share.status})`).join(', ') });

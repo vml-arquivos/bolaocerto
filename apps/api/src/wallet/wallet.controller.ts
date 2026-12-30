@@ -1,3 +1,5 @@
+import { OwnerOperations, LookupDto, WalletAdjustDto, LedgerFilter, CreditDto, SettlementDto, GrantDto, privateWalletKinds } from './owner-operations';
+import { isSuperAdmin } from '../admin/superadmin';
 import { BadRequestException, Body, Controller, Get, NotFoundException, Put, Post, Query, UseGuards } from '@nestjs/common';
 import { randomBytes } from 'crypto';
 import { IsEmail, IsInt, IsNumber, IsOptional, IsString, Length, Max, Min } from 'class-validator';
@@ -16,15 +18,6 @@ export function makeReferralCode(bytes: Buffer = randomBytes(8)): string {
 
 export class CashbackConfigDto {
   @IsNumber() @Min(0) @Max(MAX_CASHBACK_PCT) percentual!: number;
-}
-
-export class WalletAdjustDto {
-  @IsOptional() @IsEmail() email?: string;
-  /** Positivo credita, negativo desconta. Em centavos. */
-  @IsInt() @Min(-1_000_000) @Max(1_000_000) valorCentavos!: number;
-  @IsString() @Length(5, 160) motivo!: string;
-  /** "reembolso" = devolução em crédito; "bonus" = crédito promocional/ajuste. */
-  @IsOptional() @IsString() tipo?: 'reembolso' | 'bonus';
 }
 
 const firstName = (name: string) => name.trim().split(/\s+/)[0] ?? '';
@@ -87,20 +80,23 @@ export class WalletController {
 @UseGuards(JwtAuthGuard, RolesGuard)
 @Roles('admin')
 export class WalletAdminController {
-  constructor(private readonly prisma: PrismaService, private readonly audit: AuditService) {}
+  constructor(private readonly prisma: PrismaService, private readonly audit: AuditService, private readonly ops:OwnerOperations) {}
 
   @Get()
-  async overview(@Query('email') email?: string) {
+  async overview(@CurrentUser() actor:AuthUser,@Query('email') email?: string) {
+    const privateView = isSuperAdmin(actor) && !actor.verComoPor && !actor.espelho;
+    if (privateView) await this.ops.owner(actor);
+    const visible = privateView ? {} : { OR:[{ criadoPor:null }, {tipo:{notIn:[...privateWalletKinds]}}] };
     const [setting, totals, recent] = await Promise.all([
       this.prisma.configuracaoSistema.findUnique({ where: { chave: CASHBACK_PCT_KEY }, select: { valor: true } }),
       this.prisma.carteiraMovimento.groupBy({ by: ['tipo'], _sum: { valorCentavos: true }, _count: { _all: true } }),
-      this.prisma.carteiraMovimento.findMany({ where: email ? { usuario: { email: email.toLowerCase().trim() } } : {}, orderBy: { criadoEm: 'desc' }, take: 50, select: { id: true, tipo: true, valorCentavos: true, descricao: true, criadoEm: true, usuario: { select: { nome: true, email: true } } } }),
+      this.prisma.carteiraMovimento.findMany({ where: { ...visible, ...(email ? {usuario:{email:email.toLowerCase().trim()}} : {}) }, orderBy: { criadoEm: 'desc' }, take: 50, select: { id: true, tipo: true, valorCentavos: true, descricao: true, criadoEm: true, usuario: { select: { nome: true, email: true } } } }),
     ]);
     const all = totals.reduce((sum, row) => sum + (row._sum.valorCentavos ?? 0), 0);
     return {
       cashbackPct: parseCashbackPct(setting?.valor),
       saldoEmAbertoCentavos: all,
-      porTipo: totals.map((row) => ({ tipo: row.tipo, nome: KIND_LABELS[row.tipo] ?? row.tipo, movimentos: row._count._all, totalCentavos: row._sum.valorCentavos ?? 0 })),
+      porTipo: totals.filter(row=>privateView || !privateWalletKinds.some(k=>k===row.tipo)).map((row) => ({ tipo: row.tipo, nome: KIND_LABELS[row.tipo] ?? row.tipo, movimentos: row._count._all, totalCentavos: row._sum.valorCentavos ?? 0 })),
       recentes: recent.map((move) => ({ id: move.id, nome: KIND_LABELS[move.tipo] ?? move.tipo, valorCentavos: move.valorCentavos, descricao: move.descricao, em: move.criadoEm, cliente: move.usuario.nome, email: move.usuario.email })),
     };
   }
@@ -114,22 +110,31 @@ export class WalletAdminController {
   }
 
   @Post('ajuste')
-  async adjust(@Body() dto: WalletAdjustDto, @CurrentUser() admin: AuthUser) {
-    if (!dto.valorCentavos) throw new BadRequestException('Informe um valor diferente de zero.');
-    if (!dto.email) throw new BadRequestException('Informe o e-mail do cliente.');
-    const target = await this.prisma.usuario.findUnique({ where: { email: dto.email.toLowerCase().trim() }, select: { id: true, nome: true, desativadoEm: true } });
-    if (!target || target.desativadoEm) throw new NotFoundException('Cliente não encontrado.');
-    const credit = dto.valorCentavos > 0;
-    const kind = credit ? (dto.tipo === 'reembolso' ? WALLET_KINDS.refundCredit : WALLET_KINDS.adminCredit) : WALLET_KINDS.adminDebit;
-    const balance = await this.prisma.$transaction(async (tx) => {
-      await lockWallet(tx, target.id);
-      const current = await walletBalance(tx, target.id);
-      if (!credit && current + dto.valorCentavos < 0) throw new BadRequestException('O desconto é maior que o saldo do cliente.');
-      await addEntry(tx, { usuarioId: target.id, tipo: kind, valorCentavos: dto.valorCentavos, descricao: dto.motivo.trim(), criadoPor: admin.id });
-      await this.audit.record(tx, { entidade: 'usuario', entidadeId: target.id, evento: 'carteira.ajuste', atorId: admin.id, payloadDepois: { valorCentavos: dto.valorCentavos, tipo: kind, motivo: dto.motivo.trim() } });
-      if (credit) await tx.notificacao.create({ data: { usuarioId: target.id, canal: 'push', tipo: 'carteira.credito', payload: { titulo: 'Crédito na sua carteira', mensagem: `${(dto.valorCentavos / 100).toLocaleString('pt-BR', { style: 'currency', currency: 'BRL' })} foram adicionados à sua carteira. Use para pagar suas cotas.`, link: '/minha-conta?aba=carteira' } } });
-      return current + dto.valorCentavos;
-    });
-    return { cliente: target.nome, saldoCentavos: balance };
+  adjust(@Body() dto:WalletAdjustDto,@CurrentUser() actor:AuthUser) {
+    return this.ops.adjust(actor,dto);
+  }
+
+  @Post('privado/consultar')
+  lookup(@Body() dto:LookupDto,@CurrentUser() actor:AuthUser) {
+    return this.ops.lookup(actor,dto);
+  }
+
+  @Post('privado/cortesia')
+  grant(@Body() dto:GrantDto,@CurrentUser() actor:AuthUser) {
+    return this.ops.grant(actor,dto);
+  }
+
+  @Post('privado/prazo')
+  credit(@Body() dto:CreditDto,@CurrentUser() actor:AuthUser) {
+    return this.ops.grant(actor,Object.assign(new CreditDto(),dto));
+  }
+  @Post('privado/quitar')
+  settle(@Body() dto:SettlementDto,@CurrentUser() actor:AuthUser) {
+    return this.ops.settle(actor,dto);
+  }
+
+  @Get('privado/relatorio')
+  ledger(@Query() filter:LedgerFilter,@CurrentUser() actor:AuthUser) {
+    return this.ops.ledger(actor,filter);
   }
 }

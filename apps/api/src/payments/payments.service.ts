@@ -1,3 +1,4 @@
+import { checkPurchase } from '../shares/credit';
 import { insideSale, saleDeadline, paymentLimit } from '../pools/deadline';
 import { approvedDocument } from '../legal/documents';
 import { hasSaleProof } from '../attachments/proof';
@@ -297,6 +298,7 @@ export class PaymentsService {
   private async settleTx(tx: Tx, payment: PaymentRow & { cota?: unknown }, actorId: string | undefined, evento: string, extra: Prisma.PagamentoUpdateInput = {}) {
     await this.lockBolao(tx, (await tx.cota.findUniqueOrThrow({ where: { id: payment.cotaId }, select: { bolaoId: true } })).bolaoId);
     payment = await tx.pagamento.findUniqueOrThrow({ where: { id: payment.id } });
+    if (payment.origem==='a_prazo') throw new ConflictException('Use a quitação privada.');
     if (payment.status === StatusPagamento.estornado) return payment;
     const cota = await tx.cota.findUniqueOrThrow({ where: { id: payment.cotaId }, include: { bolao: { include: { concurso: { include: { resultado: true } }, jogos: { orderBy: { ordem: 'asc' } } } } } });
     let settled = false;
@@ -352,6 +354,7 @@ export class PaymentsService {
   async releasePayment(paymentId: string, status: 'falhou' | 'estornado', actorId?: string) {
     let payment = await this.prisma.pagamento.findUnique({ where: { id: paymentId }, include: { cota: true } });
     if (!payment) throw new NotFoundException('Pagamento não encontrado.');
+    if (payment.cota.origemVenda==='a_prazo') throw new ConflictException('Existe um débito em aberto.');
     if (status === StatusPagamento.falhou && payment.status === StatusPagamento.confirmado) return this.toPublicPayment(payment);
     if (payment.status === status) return this.toPublicPayment(payment);
     const target = payment;
@@ -440,6 +443,7 @@ export class PaymentsService {
   async markPaidManually(shareId: string, dto: ManualPaymentDto, admin: AuthUser) {
     const share = await this.prisma.cota.findUnique({ where: { id: shareId }, include: { bolao: true, afiliadoReferencia: true, pagamento: true, cupomUso: true } });
     if (!share) throw new NotFoundException('Cota não encontrada.');
+    if (['a_prazo','prazo_quitado','cortesia'].includes(share.origemVenda)) throw new ConflictException('Use a gestão privada para esta cota.');
     if (share.status !== StatusCota.reservada && share.status !== StatusCota.cancelada) throw new ConflictException('Somente cotas reservadas (ou expiradas) podem receber baixa manual.');
     if (share.pagamento?.status === StatusPagamento.confirmado) throw new ConflictException('Esta cota já possui pagamento confirmado.');
     const chargeProvider = this.providerByName(share.pagamento?.pspProvedor);
@@ -451,6 +455,7 @@ export class PaymentsService {
     const result = await this.prisma.$transaction(async (tx) => {
       await this.lockBolao(tx, share.bolaoId);
       const freshShare = await tx.cota.findUniqueOrThrow({ where: { id: share.id }, include: { pagamento: true } });
+      await checkPurchase(tx,freshShare.compradorId);
       if (![StatusCota.reservada, StatusCota.cancelada].includes(freshShare.status as 'reservada' | 'cancelada') || freshShare.pagamento?.status === StatusPagamento.confirmado) throw new ConflictException('Pagamento ou cota mudou; recarregue.');
       const row = freshShare.pagamento
         ? await tx.pagamento.update({ where: { id: freshShare.pagamento!.id }, data: manualData })
@@ -560,6 +565,7 @@ export class PaymentsService {
 
     const shareId = await this.prisma.$transaction(async (tx) => {
       await this.lockBolao(tx, dto.bolaoId);
+      await checkPurchase(tx,user.id);
       const pool = await tx.bolao.findUnique({ where: { id: dto.bolaoId }, include: { concurso: { include: { resultado: true } } } });
       if (!pool) throw new NotFoundException('Bolão não encontrado.');
       if (pool.comprovanteAntesVenda && !await hasSaleProof(tx, pool.id)) throw new ConflictException('Envie o comprovante oficial antes da venda.');
@@ -624,6 +630,7 @@ export class PaymentsService {
       const share = await tx.cota.findUnique({ where: { id: shareId }, include: { pagamento: { include: { notaFiscal: true } }, comissao: true } });
       if (!share) throw new NotFoundException('Cota não encontrada.');
       const payment = share.pagamento;
+      if (share.origemVenda==='a_prazo') throw new ConflictException('Existe um débito em aberto.');
       const note = payment?.notaFiscal ?? null;
       if (note && note.status === 'emitida' && note.origem !== 'manual') throw new ConflictException('Esta cota tem nota fiscal emitida de verdade. Cancele a nota em Financeiro > Notas fiscais antes de apagar.');
       if (share.comissao && (share.comissao.status === StatusComissao.paga || share.comissao.loteRepasseId)) throw new ConflictException('A comissão desta cota já entrou em um repasse. Ela precisa ficar guardada.');
@@ -659,6 +666,8 @@ export class PaymentsService {
   async cancelShare(shareId: string, dto: CancelShareDto, admin: AuthUser) {
     const share = await this.prisma.cota.findUnique({ where: { id: shareId }, include: { pagamento: true } });
     if (!share) throw new NotFoundException('Cota não encontrada.');
+    if (share.origemVenda==='a_prazo') throw new ConflictException('Existe um débito em aberto.');
+    if (share.origemVenda==='cortesia' && (!isSuperAdmin(admin) || admin.verComoPor || admin.espelho)) throw new ForbiddenException('Apenas a conta principal pode cancelar uma cortesia.');
     if (([StatusCota.registrada, StatusCota.apurada, StatusCota.premiada] as StatusCota[]).includes(share.status)) throw new ForbiddenException('Cotas já registradas na loteria não podem ser canceladas por aqui.');
     if (share.status === StatusCota.cancelada || share.status === StatusCota.estornada) throw new ConflictException('A cota já está cancelada.');
     if (share.pagamento?.status === StatusPagamento.confirmado && share.pagamento.origem === 'gateway') throw new ConflictException('Esta cota está paga. Use "Estornar" para devolver o valor ao cliente (em saldo ou Pix).');
@@ -681,7 +690,8 @@ export class PaymentsService {
     await this.prisma.$transaction(async (tx) => {
       await this.lockBolao(tx, share.bolaoId);
       const current = await tx.cota.findUniqueOrThrow({ where: { id: share.id }, include: { pagamento: true } });
-      if (current.pagamento || current.status !== StatusCota.reservada) throw new ConflictException('A cota mudou durante o cancelamento. Recarregue.');
+      const courtesy=current.origemVenda==='cortesia' && current.status===StatusCota.paga && evento==='cota.cancelada_admin';
+      if (current.pagamento || (!courtesy && current.status !== StatusCota.reservada)) throw new ConflictException('A cota mudou durante o cancelamento. Recarregue.');
       await tx.cota.update({ where: { id: share.id }, data: { status: StatusCota.cancelada } });
       await tx.bolao.update({ where: { id: share.bolaoId }, data: { cotasVendidas: { decrement: share.quantidade } } });
       await tx.comissao.updateMany({ where: { cotaId: share.id, status: StatusComissao.pendente }, data: { status: StatusComissao.cancelada } });

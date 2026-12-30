@@ -1,0 +1,17 @@
+# V131 • Operações da conta principal
+
+O pacote inclui a V130. Atualize API e web juntas, com o mesmo código. Não há nova migração, seed, chave ou variável obrigatória. A conta principal continua identificada por ADMIN_BOOTSTRAP_EMAIL, com papel admin ativo. O documento de participação precisa estar aprovado. A sessão de visualização de outro painel não autoriza operações privadas.
+
+## Como operar
+
+1. Abra Bolões e escolha Cortesia ou a prazo no bolão aberto. Selecione a própria conta ou informe o e-mail exato. Confira titular, concurso, quantidade, valor e termos antes de confirmar. Para terceiros, obtenha e guarde a autorização do titular, inclusive para a dívida. O painel registra a declaração do operador. O titular não assina digitalmente nesse fluxo.
+2. A cortesia utiliza estoque livre sem pagamento, receita ou comissão. Não transfere cotas de outro titular. A venda a prazo cria uma participação efetiva e um pagamento manual pendente. Informe o teto autorizado para essa venda, até R$ 10.000,00, e o vencimento até 23h59min59s de Brasília. Não há juros, parcelamento nem débito automático. As duas modalidades participam da apuração. A participação não comprova registro na loteria.
+3. Uma conta com reserva em aberto deve finalizar ou cancelar a reserva antes da venda a prazo. A pendência impede novas reservas e concessões para essa conta em qualquer bolão, inclusive para o principal. A dívida não expira nem perde o vínculo com a cota após o sorteio. O titular consulta o valor e a data em Minhas cotas.
+4. Após conferir o recebimento externo integral, vá a Carteira → Gestão privada → A receber · quitar. Filtre pelo e-mail se necessário, abra o lançamento e registre forma e referência. A baixa confirma o pagamento sem ocupar outra vaga. Não gera Pix, não consulta o banco e não movimenta a carteira. Não há baixa parcial ou estorno de dívida pendente nesta tela. A venda a prazo não dispara o cashback automático da compra online.
+5. Em Ajustar carteira, informe valor positivo em reais e escolha adicionar, retirar ou reembolsar. Cada lançamento vai até R$ 10.000,00. O débito não permite saldo negativo. O saldo interno não é saque bancário. Em Relatório privado, filtre por e-mail e operação. Antes de repetir uma ação cuja resposta não chegou, consulte o relatório.
+6. Somente a conta principal executa as operações e consulta o relatório privado. A equipe mantém os dados operacionais a que já tem acesso. O titular vê as próprias cotas e o extrato. Nos totais de ocupação, o estado interno paga inclui as participações efetivas de cortesia e a prazo. Para receita, use os pagamentos confirmados. A aplicação mantém valor pago zero até a quitação.
+7. Erros de senha de cotistas deixam de criar bloqueio da conta. A proteção da rede continua em 30 tentativas malsucedidas em 15 minutos. Segundo fator, contas desativadas e demais perfis continuam protegidos.
+
+## Homologação
+
+Antes de oferecer vendas a prazo, valide os termos de participação, o custeio das apostas antes do sorteio e o tratamento contábil aplicável à operação. Teste em ambiente isolado com um bolão de três vagas. Conceda duas cortesias, dispute a última vaga e confira que o estoque não excede três. Em outro bolão, confira a recusa por teto insuficiente, a dívida no painel do titular, o bloqueio de compras, a quitação única e a liberação. Valide a conta principal e um administrador comum. Em uma reversão, suspenda as vendas enquanto houver dívidas abertas, pois versões anteriores desconhecem o bloqueio.

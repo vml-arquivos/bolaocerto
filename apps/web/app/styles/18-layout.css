@@ -98,3 +98,59 @@
   .admin-app .admin-toolbar-filters { grid-template-columns:minmax(0,1fr); }
   .admin-app .admin-toolbar-filters > * { grid-column:1; }
 }
+
+/* A área útil depende da barra lateral e do zoom. Só as listas de bolões
+   usam esta transição entre os cartões do celular e a tabela completa. */
+@media screen and (min-width:761px) {
+  .admin-pools-compact .admin-table-scroll {
+    container: pool-list / inline-size;
+    min-width:0;
+    max-width:100%;
+    overflow-x:auto;
+  }
+  .admin-pools-compact .row-actions-main { flex-wrap:wrap; }
+  .admin-pools-compact td.td-actions .row-actions-main { width:250px; max-width:100%; }
+  .admin-pools-compact td .row-actions-main .admin-button { white-space:normal; overflow-wrap:anywhere; }
+  .admin-pools-compact td .status-chip { white-space:normal; overflow-wrap:anywhere; }
+  @container pool-list (max-width: 980px) {
+    .admin-pools-compact .admin-table, .admin-pools-compact .admin-table tbody { display:block; width:100%; }
+    .admin-pools-compact .admin-table thead {
+      position:absolute; width:1px; height:1px; overflow:hidden; clip-path:inset(50%); white-space:nowrap;
+    }
+    .admin-pools-compact .admin-table tbody tr {
+      display:grid; grid-template-columns:repeat(3,minmax(0,1fr));
+      margin-bottom:12px; border:1px solid var(--border); border-radius:14px;
+      background:var(--surface);
+    }
+    .admin-pools-compact .admin-table tbody td {
+      display:block; min-width:0; width:auto; padding:10px 12px; border:0;
+      text-align:left; white-space:normal; overflow-wrap:anywhere;
+    }
+    .admin-pools-compact .admin-table td[data-label]::before {
+      display:block; content:attr(data-label); margin-bottom:5px;
+      font-size:11px; font-weight:650; color:var(--text-muted);
+      text-transform:uppercase; letter-spacing:.05em;
+    }
+    .admin-pools-compact .admin-table tbody td:is(.td-actions,[colspan]) {
+      grid-column:1/-1; border-top:1px solid var(--border);
+    }
+    .admin-pools-compact .admin-table td.td-actions .row-actions-main {
+      width:100%; justify-content:flex-start; gap:8px;
+    }
+    .admin-pools-compact .row-actions-main .admin-button { min-height:40px; }
+    .admin-pools-compact .admin-table td > * { max-width:100%; }
+    .admin-pools-compact .admin-table td .admin-link-button { white-space:normal; text-align:left; }
+  }
+  @container pool-list (max-width: 630px) {
+    .admin-pools-compact .admin-table tbody tr { grid-template-columns:repeat(2,minmax(0,1fr)); }
+  }
+}
+@media screen and (max-width:760px) {
+  .admin-app .admin-pools-compact .admin-table td .status-chip {
+    white-space:normal;
+    overflow-wrap:anywhere;
+    max-width:100%;
+    height:auto;
+    line-height:1.35;
+  }
+}

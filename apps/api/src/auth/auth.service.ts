@@ -18,7 +18,7 @@ import { isValidNewPassword, NEW_PASSWORD_MESSAGE } from './password-policy';
 import { GOOGLE_LOGIN_ROLES, GoogleIdentity, verifyGoogleIdToken } from './google';
 import { generateRecoveryCodes, generateTotpSecret, hashRecoveryCode, openSecret, otpauthUrl, sealSecret, verifyTotp } from './totp';
 
-const GENERIC_LOGIN_ERROR = 'E-mail ou senha incorretos, ou conta temporariamente bloqueada por excesso de tentativas. Tente novamente em alguns minutos.';
+const GENERIC_LOGIN_ERROR = 'E-mail ou senha incorretos. Confira os dados ou use Esqueci minha senha.';
 
 import { ensureAffiliateGroup, joinAffiliateGroup } from '../common/affiliate-groups';
 /** Convite da equipe só vale se quem gerou é administrador ativo; convite de administrador, só se foi o superadmin. */
@@ -195,9 +195,12 @@ export class AuthService {
     this.dummyHash ??= argon2.hash(randomBytes(16).toString('hex'), { type: argon2.argon2id });
     const passwordOk = await argon2.verify(user?.senhaHash ?? (await this.dummyHash), dto.senha).catch(() => false);
     const lockApplies = this.shouldCountLoginFailure(user?.papel);
-    const locked = Boolean(lockApplies && user?.bloqueadoAte && user.bloqueadoAte > new Date());
+    // Senha errada de cotista não impede um próximo login válido. O segundo fator
+    // mantém a contagem própria, assim como os demais perfis e o limite de rede.
+    const passwordLock = lockApplies && user?.papel !== 'cotista';
+    const locked = Boolean((passwordLock || (lockApplies && user?.totpAtivo)) && user?.bloqueadoAte && user.bloqueadoAte > new Date());
     if (!user || user.desativadoEm || locked || !passwordOk) {
-      if (user && lockApplies && !locked) await this.registerLoginFailure(user.id);
+      if (user && passwordLock && !locked) await this.registerLoginFailure(user.id);
       throw new UnauthorizedException(GENERIC_LOGIN_ERROR);
     }
     if (user.totpAtivo) {
@@ -237,7 +240,7 @@ export class AuthService {
     if (user.desativadoEm || passwordOnly || (user.googleSub && user.googleSub !== identity.sub)) {
       throw new UnauthorizedException(passwordOnly && !user.desativadoEm ? 'Esta conta entra com e-mail e senha.' : GENERIC_LOGIN_ERROR);
     }
-    if (user.bloqueadoAte && user.bloqueadoAte > new Date()) throw new UnauthorizedException(GENERIC_LOGIN_ERROR);
+    if (user.papel !== 'cotista' && user.bloqueadoAte && user.bloqueadoAte > new Date()) throw new UnauthorizedException(GENERIC_LOGIN_ERROR);
     let tokenVersion = user.tokenVersion;
     if (!user.googleSub) {
       // Primeira vez com Google: vincula a conta e encerra as sessões antigas dessa conta.

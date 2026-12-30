@@ -37,7 +37,7 @@ async function bootstrap(): Promise<void> {
   // Freio por IP nas rotas sensíveis (além do bloqueio por conta): tentativa de força bruta e abuso de e-mail.
   const strict = (windowMs: number, limit: number) => rateLimit({ windowMs, limit, standardHeaders: true, legacyHeaders: false, message: { statusCode: 429, message: 'Muitas tentativas. Aguarde alguns minutos e tente novamente.' } });
   app.use('/api/v1/funil', strict(60_000, 60));
-  app.use('/api/v1/auth/login', strict(15 * 60_000, 30));
+  app.use('/api/v1/auth/login', rateLimit({windowMs:15*60_000,limit:30,skipSuccessfulRequests:true,standardHeaders:true,legacyHeaders:false,message:{statusCode:429,message:'Limite de tentativas desta rede atingido. Aguarde alguns minutos.'}}));
   app.use('/api/v1/auth/registrar', strict(60 * 60_000, 20));
   app.use('/api/v1/auth/google', strict(15 * 60_000, 40));
   app.use('/api/v1/conferidor', strict(60_000, 30));

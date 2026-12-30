@@ -10,10 +10,12 @@ export type CancellationInfo = { tipo: 'reserva' | 'pedido' | 'nenhum'; pode: bo
 
 /** O que o cliente pode fazer para cancelar: cancelar a reserva (não paga) ou pedir o cancelamento (paga, dentro do prazo e antes do registro da aposta). */
 export function cancellationInfo(
-  share: { status: StatusCota; pagamento?: { status: StatusPagamento; confirmadoEm: Date | null; criadoEm: Date } | null },
+  share: { status: StatusCota; origemVenda?:string; pagamento?: { status: StatusPagamento; confirmadoEm: Date | null; criadoEm: Date } | null },
   days = cancelWindowDays(),
   now = new Date(),
 ): CancellationInfo {
+  if (share.origemVenda==='a_prazo') return { tipo:'nenhum', pode:false, ate:null, motivoBloqueio:'Venda a prazo em aberto. Fale com a equipe.' };
+  if (share.origemVenda==='cortesia') return { tipo:'nenhum', pode:false, ate:null, motivoBloqueio:'Cota sem cobrança. Para alterações, fale com a equipe.' };
   if (share.status === StatusCota.reservada) return { tipo: 'reserva', pode: true, ate: null, motivoBloqueio: null };
   if (share.status !== StatusCota.paga) {
     const registered = ([StatusCota.registrada, StatusCota.apurada, StatusCota.premiada] as StatusCota[]).includes(share.status);

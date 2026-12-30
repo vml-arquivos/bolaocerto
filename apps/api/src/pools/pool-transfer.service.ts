@@ -45,7 +45,7 @@ export class PoolTransferService {
     // Bolão que não foi registrado e perdeu o sorteio também pode mandar as pessoas para outro bolão (com confirmação).
     const blocked = sourceBlocker(this.asPool(source), new Date(), { permitirSorteioPassado: true });
     const sorteioPassado = !blocked && drawPassed(this.asPool(source));
-    const shares = await this.prisma.cota.findMany({ where: { bolaoId: sourceId, status: StatusCota.paga }, select: { id: true, quantidade: true, titularNome: true, compradorId: true, comprador: { select: { nome: true } } }, orderBy: { criadoEm: 'asc' } });
+    const shares = await this.prisma.cota.findMany({ where: { bolaoId: sourceId, status: StatusCota.paga, origemVenda:{notIn:["a_prazo","cortesia"]} }, select: { id: true, quantidade: true, titularNome: true, compradorId: true, comprador: { select: { nome: true } } }, orderBy: { criadoEm: 'asc' } });
     const reservadas = await this.prisma.cota.count({ where: { bolaoId: sourceId, status: StatusCota.reservada, expiraReservaEm: { gt: new Date() } } });
     const candidates = blocked ? [] : await this.prisma.bolao.findMany({
       // Mesmo valor e mesma taxa: primeiro os do mesmo concurso; depois os de outros concursos (inclusive futuros, como a Mega da Virada).
@@ -82,7 +82,7 @@ export class PoolTransferService {
       ]);
       if (!source) throw new NotFoundException('Bolão de origem não encontrado.');
       if (!dest) throw new NotFoundException('Bolão de destino não encontrado.');
-      const shares = await tx.cota.findMany({ where: { bolaoId: sourceId, status: StatusCota.paga, ...(cotaIds ? { id: { in: cotaIds } } : {}) }, select: { id: true, compradorId: true, quantidade: true, titularNome: true }, orderBy: { criadoEm: 'asc' } });
+      const shares = await tx.cota.findMany({ where: { bolaoId: sourceId, status: StatusCota.paga, origemVenda:{notIn:["a_prazo","cortesia"]}, ...(cotaIds ? { id: { in: cotaIds } } : {}) }, select: { id: true, compradorId: true, quantidade: true, titularNome: true }, orderBy: { criadoEm: 'asc' } });
       if (cotaIds && shares.length !== cotaIds.length) throw new ConflictException('Alguma das cotas escolhidas não está mais paga neste bolão. Atualize a tela e confira de novo.');
       const now = new Date();
       const buyers = [...new Set(shares.map((share) => share.compradorId))];

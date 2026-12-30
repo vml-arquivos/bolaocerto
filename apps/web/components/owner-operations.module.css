@@ -1,0 +1,12 @@
+.box,.stack,.summary { display:grid; gap:14px; min-width:0; overflow-wrap:anywhere; }
+.box { max-width:100%; grid-template-columns:minmax(0,1fr); padding-bottom:20px; }
+.box fieldset { border:0; padding:0; margin:0; }
+.box legend { margin-bottom:10px; font-weight:650; }
+.summary { background:var(--surface-muted); border:1px solid var(--border); border-radius:14px; padding:16px; gap:7px; }
+.box summary { cursor:pointer; font-weight:600; }
+.box p,.summary span { line-height:1.55; margin:4px 0; }
+.box button { min-height:44px; white-space:normal; }
+.box textarea { min-height:84px; }
+.terms { white-space:pre-wrap; font-size:14px; line-height:1.6; padding:12px 0; }
+.check { display:flex; align-items:flex-start; gap:10px; line-height:1.5; cursor:pointer; }
+.check input { width:20px; height:20px; flex:none; }

@@ -41,12 +41,12 @@ describe('Segurança do login', () => {
     expect(result.user).toEqual({ id: 'u1', email: 'maria@exemplo.com', papel: 'cotista' });
   });
 
-  it('bloqueia a conta após 5 senhas erradas, mesmo que a próxima esteja certa, e registra na auditoria', async () => {
-    const { service, rows, audit } = await setup();
+  it('bloqueia a conta da operação após 5 senhas erradas, mesmo que a próxima esteja certa, e registra na auditoria', async () => {
+    const { service, rows, audit } = await setup({papel:'operacao'});
     for (let i = 0; i < 5; i += 1) await expect(login(service, 'errada')).rejects.toBeInstanceOf(UnauthorizedException);
     expect(rows[0].bloqueadoAte).toBeInstanceOf(Date);
     expect(audit).toContain('auth.conta_bloqueada');
-    await expect(login(service)).rejects.toThrow(/bloqueada/);
+    await expect(login(service)).rejects.toBeInstanceOf(UnauthorizedException);
   });
 
   it('com ADMIN_LOGIN_LOCK_ENABLED=false, administrador ignora bloqueio anterior sem desativar senha ou 2FA', async () => {
@@ -206,4 +206,19 @@ describe('Conta desativada', () => {
     await expect(service.refresh(session.refreshToken)).rejects.toBeInstanceOf(UnauthorizedException);
     await expect(service.reissue('u1')).rejects.toBeInstanceOf(UnauthorizedException);
   });
+});
+
+it('cotista pode corrigir a senha após cinco erros sem bloqueio por conta', async () => {
+  const { service, rows, audit } = await setup();
+  for (let i=0;i<5;i++) await expect(login(service,'errada')).rejects.toBeInstanceOf(UnauthorizedException);
+  expect(audit).not.toContain('auth.conta_bloqueada');
+  expect(rows[0].bloqueadoAte).toBeFalsy();
+  await expect(login(service)).resolves.toHaveProperty('accessToken');
+});
+it('aceita a senha correta de cotista com bloqueio de senha antigo, sem reativar conta desativada', async () => {
+  const {service,rows}=await setup({bloqueadoAte:new Date(Date.now()+60000)});
+  await expect(login(service)).resolves.toHaveProperty('accessToken');
+  expect(rows[0].bloqueadoAte).toBeNull();
+  rows[0].desativadoEm=new Date();
+  await expect(login(service)).rejects.toBeInstanceOf(UnauthorizedException);
 });

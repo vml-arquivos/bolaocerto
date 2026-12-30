@@ -1,3 +1,4 @@
+import { validUncollected } from '../shares/credit';
 import { integrity, transfers, type Flags } from './integrity';
 import { BadRequestException } from '@nestjs/common';
 import type { PrismaService } from '../common/prisma.service';
@@ -22,7 +23,12 @@ export function reconcileRow(
   status: string,
   paid: unknown,
   payment?: { status: string; valorBruto: unknown } | null,
+  origin?:string,
 ) {
+  if (origin==='cortesia'||origin==='a_prazo') {
+    if (validUncollected(origin,paid,payment)) return null;
+    return 'Conferir lançamento e valor da cota especial';
+  }
   const confirmed = payment?.status === 'confirmado';
   const allocated = ['paga', 'registrada', 'apurada', 'premiada'].includes(status);
   const cents = (n: unknown) => Math.round(Number(n) * 100);
@@ -71,7 +77,7 @@ export async function monitorPools(
         quantidade: true,
         valorPremio: true,
         status: true,
-        valorPago: true,
+        valorPago: true, origemVenda:true,
         expiraReservaEm: true,
         pagamento: {
           select: {
@@ -109,7 +115,7 @@ export async function monitorPools(
       if (!pay.notaFiscal) state.semNota++;
     }
     if (x.status === 'reservada' && x.expiraReservaEm && x.expiraReservaEm < now) state.vencidas++;
-    if (reconcileRow(x.status, x.valorPago, pay)) state.divergencias++;
+    if (reconcileRow(x.status, x.valorPago, pay,x.origemVenda)) state.divergencias++;
   }
   return result;
 }

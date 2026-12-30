@@ -1,5 +1,6 @@
+import { OwnerOperations } from './owner-operations';
 import { Module } from '@nestjs/common';
 import { WalletAdminController, WalletController } from './wallet.controller';
 
-@Module({ controllers: [WalletController, WalletAdminController] })
+@Module({ providers:[OwnerOperations], controllers: [WalletController, WalletAdminController] })
 export class WalletModule {}

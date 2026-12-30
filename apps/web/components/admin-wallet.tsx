@@ -1,5 +1,7 @@
 'use client';
 
+import { useIsSuperAdmin } from './staff-gate';
+import { OwnerOperations } from './owner-operations';
 import { FormEvent, useCallback, useEffect, useState } from 'react';
 import { api, dateTime, Kpi, Notify, Panel, Rec, Table, Empty } from './admin-ui';
 
@@ -9,10 +11,8 @@ const cents = (value: unknown) => new Intl.NumberFormat('pt-BR', { style: 'curre
 export function WalletAdminView({ notify }: { notify: Notify }) {
   const [data, setData] = useState<Rec | null>(null);
   const [pct, setPct] = useState('');
-  const [email, setEmail] = useState('');
-  const [amount, setAmount] = useState('');
-  const [kind, setKind] = useState<'reembolso' | 'bonus' | 'desconto'>('reembolso');
-  const [reason, setReason] = useState('');
+  const owner=useIsSuperAdmin();
+  const [panel,setPanel]=useState<'adjust'|'report'|'pending'|null>(null);
   const [busy, setBusy] = useState(false);
   const [filter, setFilter] = useState('');
 
@@ -34,20 +34,8 @@ export function WalletAdminView({ notify }: { notify: Notify }) {
     } catch (failure) { notify('error', failure instanceof Error ? failure.message : 'Não foi possível salvar.'); } finally { setBusy(false); }
   }
 
-  async function adjust(event: FormEvent) {
-    event.preventDefault(); setBusy(true);
-    try {
-      const value = Math.round(Number(amount.replace(/\./g, '').replace(',', '.')) * 100);
-      if (!Number.isFinite(value) || value <= 0) throw new Error('Informe um valor maior que zero.');
-      const debit = kind === 'desconto';
-      if (debit && !window.confirm('Descontar este valor do saldo do cliente? A ação fica registrada na auditoria.')) { setBusy(false); return; }
-      const result = await api('/api/v1/admin/carteira/ajuste', { method: 'POST', headers: { 'content-type': 'application/json' }, body: JSON.stringify({ email: email.trim(), valorCentavos: debit ? -value : value, motivo: reason.trim(), ...(kind === 'reembolso' ? { tipo: 'reembolso' } : kind === 'bonus' ? { tipo: 'bonus' } : {}) }) });
-      notify('success', `Feito. Saldo de ${result.cliente}: ${cents(result.saldoCentavos)}.`);
-      setAmount(''); setReason(''); await load(filter);
-    } catch (failure) { notify('error', failure instanceof Error ? failure.message : 'Não foi possível lançar.'); } finally { setBusy(false); }
-  }
-
   return <>
+    {owner&&panel&&<OwnerOperations reportOnly={panel!=='adjust'} pendingOnly={panel==='pending'} onClose={()=>setPanel(null)} onChanged={()=>void load(filter.trim())}/>}
     <div className="admin-page-heading"><div><h1>Carteira dos clientes</h1></div></div>
     <div className="admin-kpi-grid">
       <Kpi label="Saldo total dos clientes" value={cents(data?.saldoEmAbertoCentavos)} tone="violet" />
@@ -60,15 +48,14 @@ export function WalletAdminView({ notify }: { notify: Notify }) {
           <button className="admin-button admin-button-primary" disabled={busy}>Salvar cashback</button>
         </form>
       </Panel>
-      <Panel title="Lançar crédito ou reembolso">
-        <form className="admin-form-grid" onSubmit={adjust}>
-          <label className="admin-field"><span>E-mail do cliente</span><input type="email" required value={email} onChange={(event) => setEmail(event.target.value)} /></label>
-          <label className="admin-field"><span>Tipo</span><select value={kind} onChange={(event) => setKind(event.target.value as typeof kind)}><option value="reembolso">Reembolso em crédito</option><option value="bonus">Crédito promocional (bônus)</option><option value="desconto">Descontar do saldo</option></select></label>
-          <label className="admin-field"><span>Valor (R$)</span><input inputMode="decimal" required value={amount} onChange={(event) => setAmount(event.target.value)} placeholder="25,00" /></label>
-          <label className="admin-field"><span>Motivo (aparece no extrato do cliente)</span><input required minLength={5} maxLength={160} value={reason} onChange={(event) => setReason(event.target.value)} placeholder="Ex.: devolução da cota do concurso 3300" /></label>
-          <button className="admin-button admin-button-primary" disabled={busy}>Lançar</button>
-        </form>
-      </Panel>
+      {owner && <Panel title="Gestão privada">
+        <p>Ajuste o saldo interno, confira cortesias e registre o recebimento de vendas a prazo.</p>
+        <div className="admin-row-actions">
+          <button type="button" className="admin-button admin-button-primary" onClick={()=>setPanel('adjust')}>Ajustar carteira</button>
+          <button type="button" className="admin-button" onClick={()=>setPanel('pending')}>A receber · quitar</button>
+          <button type="button" className="admin-button" onClick={()=>setPanel('report')}>Relatório privado</button>
+        </div>
+      </Panel>}
     </div>
     <Panel title="Movimentos recentes" action={<form className="admin-row-actions" onSubmit={(event: FormEvent) => { event.preventDefault(); void load(filter.trim()); }}><input value={filter} onChange={(event) => setFilter(event.target.value)} placeholder="E-mail do cliente" aria-label="Filtrar por e-mail" /><button className="admin-button admin-button-small admin-button-ghost" type="submit">Filtrar</button></form>}>
       <Table minWidth={640}><thead><tr><th>Quando</th><th>Cliente</th><th>Tipo</th><th>Valor</th><th>Motivo</th></tr></thead><tbody>{(data?.recentes ?? []).map((row: Rec) => <tr key={row.id}><td className="td-date">{dateTime(row.em)}</td><td><strong>{row.cliente}</strong><small>{row.email}</small></td><td>{row.nome}</td><td><strong>{cents(row.valorCentavos)}</strong></td><td>{row.descricao ?? '—'}</td></tr>)}</tbody></Table>

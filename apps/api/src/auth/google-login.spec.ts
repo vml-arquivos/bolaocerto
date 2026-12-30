@@ -63,11 +63,15 @@ describe('Entrar com Google', () => {
       await expect(service.googleLogin('c'.repeat(30))).rejects.toThrow('e-mail e senha');
     }
   });
-  it('conta desativada, bloqueada ou ligada a outro Google é recusada', async () => {
-    for (const row of [{ desativadoEm: new Date() }, { bloqueadoAte: new Date(Date.now() + 60_000) }, { googleSub: 'outro' }]) {
+  it('conta desativada, afiliado bloqueado ou conta ligada a outro Google é recusada', async () => {
+    for (const row of [{ desativadoEm: new Date() }, { papel:'afiliado', bloqueadoAte: new Date(Date.now() + 60_000) }, { googleSub: 'outro' }]) {
       const { service } = setup(row);
       await expect(service.googleLogin('c'.repeat(30))).rejects.toBeInstanceOf(UnauthorizedException);
     }
+  });
+  it('cotista com bloqueio antigo por senha pode usar identidade válida do Google', async () => {
+    const { service } = setup({ bloqueadoAte:new Date(Date.now()+60000) });
+    await expect(service.googleLogin('c'.repeat(30))).resolves.toHaveProperty('tokens');
   });
   it('token inválido do Google é recusado', async () => {
     const { service } = setup({}, null);

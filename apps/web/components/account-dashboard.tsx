@@ -55,7 +55,8 @@ function ShareCard({ share, onPaid }: { share: Share; onPaid: () => void }) {
   const expired = share.status === 'reservada' && share.expiraReservaEm ? new Date(share.expiraReservaEm) < new Date() : false;
   const pending = share.status === 'reservada' && !expired && share.pagamento && share.pagamento.status === 'pendente';
   const title = share.bolao ? `${modalityNames[share.bolao.modalidade] ?? share.bolao.modalidade} · concurso ${concursoNo(share.bolao.numeroConcurso)}` : `Bolão ${share.bolaoId.slice(0, 8)}`;
-  const label = expired ? 'Reserva expirada' : STATUS_TEXT[share.status] ?? share.status;
+  const debt=share.origemVenda==='a_prazo'&&share.pagamento?.status==='pendente';
+  const label = debt?'A prazo · pagamento pendente':share.origemVenda==='cortesia' && share.status==='paga' ? 'Confirmada sem cobrança' : expired ? 'Reserva expirada' : STATUS_TEXT[share.status] ?? share.status;
   const cancel = share.cancelamento;
   const request = cancel?.pedido ?? null;
   async function call(path: string, options: RequestInit, success: string) {
@@ -82,7 +83,8 @@ function ShareCard({ share, onPaid }: { share: Share; onPaid: () => void }) {
   const waiting = share.status === 'paga' && request?.status === 'pendente';
   return <article className="cota-card">
     <header><div><strong>{title}</strong><small>{share.bolao ? `Sorteio ${shortDate(share.bolao.dataSorteio)} · ${share.bolao.grupo}` : ''}</small></div><span className={`cota-status is-${expired ? 'muted' : TONE[share.status] ?? 'muted'}`}>{label}</span></header>
-    <div className="cota-meta"><span>{share.quantidade} {share.quantidade === 1 ? 'cota' : 'cotas'}</span><strong>{money(share.valorPago ?? share.valorTotal)}</strong></div>
+    <div className="cota-meta"><span>{share.quantidade} {share.quantidade === 1 ? 'cota' : 'cotas'}</span><strong> {money(debt?share.valorTotal:share.valorPago ?? share.valorTotal)}</strong></div>
+    {debt && <p className="form-message">Vencimento em {String(share.pagamento?.vencimentoEm??'').slice(0,10) && new Date(share.pagamento!.vencimentoEm!).toLocaleDateString('pt-BR',{timeZone:'America/Sao_Paulo'})}. Fale com a equipe para quitar. Novas compras estão suspensas até a confirmação do pagamento.</p>}
     {share.bolao?.resultado && share.bolao.resultado.numerosSorteados.length > 0 && <OfficialResult numbers={share.bolao.resultado.numerosSorteados} second={share.bolao.resultado.numerosSegundoSorteio} contest={share.bolao.numeroConcurso} title="Resultado do sorteio" compact />}
     {share.status === 'premiada' && <div className="form-message form-success">Cota premiada{share.faixaPremio ? ` (${share.faixaPremio})` : ''}: {money(share.valorPremio)}. Resgate com o comprovante individual vinculado ao seu CPF.</div>}
     <div className="cota-actions">

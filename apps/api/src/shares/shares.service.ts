@@ -1,3 +1,4 @@
+import { checkPurchase } from './credit';
 import { saleDeadline,paymentLimit } from '../pools/deadline';
 import { cancellationInfo } from '../payments/cancellation-rules';
 import { hasSaleProof } from '../attachments/proof';
@@ -57,6 +58,7 @@ export class SharesService {
     }
     const result = await this.prisma.$transaction(async (tx) => {
       await tx.$queryRaw`SELECT id FROM boloes WHERE id = ${dto.bolaoId}::uuid FOR UPDATE`;
+      await checkPurchase(tx,user.id);
       const pool = await tx.bolao.findUnique({ where: { id: dto.bolaoId }, include: { jogos: { orderBy: { ordem: 'asc' } }, grupo: { select: { id: true, tipo: true, afiliado: { select: { id: true, usuarioId: true, statusAprovacao: true } } } } } });
       if (!pool) throw new NotFoundException('Bolão não encontrado.');
       // Bolão de teste: só a equipe consegue comprar (para testar o caminho da compra).
@@ -141,7 +143,7 @@ export class SharesService {
       cancelamento: { ...cancellationInfo(share), pedido: latest.get(share.id) ?? null },
       origemVenda: share.origemVenda,
       criadoEm: share.criadoEm,
-      valorTotal: share.pagamento ? share.pagamento.valorBruto.toFixed(2) : (Number(share.bolao.valorCota) * share.quantidade).toFixed(2),
+      valorTotal: share.origemVenda==='cortesia' ? '0.00' : share.pagamento ? share.pagamento.valorBruto.toFixed(2) : (Number(share.bolao.valorCota) * share.quantidade).toFixed(2),
       bolao: {
         id: share.bolao.id,
         status: share.bolao.status,
