@@ -1,4 +1,5 @@
 'use client';
+import { Desk } from './desk';
 import { NoticeDelay } from './notice-delay';
 import { noticeMarker } from '../lib/notice-delay';
 import Link from 'next/link';
@@ -38,7 +39,7 @@ type Routine = { id: keyof typeof names; estado: keyof typeof states; intervaloM
   ultimaExecucao: string | null; ultimoSucesso: string | null; erros: number };
 type Data = { rotinas?: Routine[]; atualizadoEm: string; items: Rec[] };
 
-export function PendingView({ compact = false }: { compact?: boolean }) {
+export function PendingView({ compact = false, assistant=false }: { compact?: boolean;assistant?:boolean }) {
   const [question,ask]=useState(''),[submitted,submit]=useState('');
   const [mine, setMine] = useState(false);
   const can = useCanOpen();
@@ -113,11 +114,12 @@ export function PendingView({ compact = false }: { compact?: boolean }) {
   const warning = alerts.map(r => names[r.id] + ' · ' + states[r.estado]).join(' / ');
   if (compact) {
     const first = jobs[0];
-    if (!first && !error && !warning) return null;
+    const desk=assistant?<Desk key={owner} tasks={allJobs.map(t=>({...t,p:{...t.p,id:t.p.id}}))} tips={guidance} ready={!!data&&!error} warning={warning||error}/>:null;
+    if (!first && !error && !warning) return desk;
     const urgent = jobs.filter((j) => j.priority === 0).length;
     const important = noticeMarker([warning, error, ...teamUrgent.map(j => j.p.id + ':' + j.key + ':' + Boolean(j.p.minha))]);
     return (
-      <NoticeDelay group="staff" owner={owner} marker={important} urgent={urgent > 0 || !!warning}>
+      <><NoticeDelay group="staff" owner={owner} marker={important} urgent={urgent > 0 || !!warning}>
       <Link href="/admin?view=pendencias"  className={css.callout} data-urgent={urgent > 0 || !!warning}>
         <span aria-hidden="true">!</span>
         <div>
@@ -139,7 +141,7 @@ export function PendingView({ compact = false }: { compact?: boolean }) {
         </div>
         <b>Ver pendências ›</b>
       </Link>
-      </NoticeDelay>
+      </NoticeDelay>{desk}</>
     );
   }
   const affected=new Set(jobs.map(j=>j.p.id)).size;

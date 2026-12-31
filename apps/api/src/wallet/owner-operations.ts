@@ -40,7 +40,8 @@ export class GrantDto extends ActionDto {
   @IsString() valorCota!: string;
 }
 export class CreditDto extends GrantDto {
-  @IsInt() @Min(1) @Max(1000000) tetoCentavos!:number;
+  // Compatibilidade com versões anteriores do PWA. O servidor calcula a venda.
+  @IsOptional() @IsInt() @Min(1) @Max(1000000) tetoCentavos?:number;
   @IsString() @Length(10,10) vencimento!:string;
   @strictFlag() @Equals(true) aceitePrazo!:boolean;
 }
@@ -199,16 +200,18 @@ export class OwnerOperations {
       const cents=Math.round(amounts.gross*100);
       const due=credit ? new Date(credit.vencimento+'T23:59:59.999-03:00') : null;
       if (credit && due) {
-        if(!credit.aceitePrazo || !Number.isInteger(credit.tetoCentavos) || credit.tetoCentavos>1000000 ||
-          cents<1 || cents>credit.tetoCentavos || amounts.gross.toFixed(2)!==pool.valorCota.times(qty).toFixed(2))
-          throw new ConflictException('Revise o preço, o aceite e o limite da venda.');
+        if(!credit.aceitePrazo || !Number.isSafeInteger(cents) || cents<1 || cents>2147483647 ||
+          !pool.valorCota.times(qty).times(100).equals(cents))
+          throw new ConflictException('Revise o preço e o aceite da venda.');
+        if(credit.tetoCentavos!=null && cents>credit.tetoCentavos)
+          throw new ConflictException('Valor acima do limite informado. Atualize o aplicativo e confira a venda.');
         if(!Number.isFinite(+due) || +due<=Date.now() || new Date(+due-10800000).toISOString().slice(0,10)!==credit.vencimento)
           throw new ConflictException('Vencimento inválido ou já encerrado.');
         if(await tx.cota.findFirst({where:{compradorId:person.id,status:'reservada'},select:{id:true}}))
           throw new ConflictException('Finalize ou cancele as reservas do titular antes de vender a prazo.');
       }
       if (!insideSale(pool)) throw new ConflictException('Prazo encerrado.');
-      const terms=credit && due ? {vencimento:due.toISOString(),tetoCentavos:credit.tetoCentavos,aceitePrazo:true,dividaCentavos:cents} : {};
+      const terms=credit && due ? {vencimento:due.toISOString(),...(credit.tetoCentavos!=null?{tetoCentavos:credit.tetoCentavos}:{}),aceitePrazo:true,dividaCentavos:cents} : {};
       // O ciclo de apuração usa "paga" para participações efetivas. A origem e o valor
       // distinguem a cortesia. Não existe recebimento, comissão nem lançamento bancário.
       const share=await tx.cota.create({data:{bolaoId:pool.id,compradorId:person.id,titularNome:name,
@@ -229,7 +232,7 @@ export class OwnerOperations {
         quantidade:qty,modalidade:pool.concurso.modalidade,concurso:dto.concurso,limite:dto.limite,valorCota:dto.valorCota,
         ...terms,pagamentoId:payment?.id??null,valorCentavos:credit?cents:0,ocupadasAntes:pool.cotasVendidas,ocupadasDepois:pool.cotasVendidas+qty,
         totalCotas:pool.totalCotas,versaoTermo:doc.versao,hashTermo:doc.hash,aceiteProprio:person.id===actor.id}}});
-      return {operacaoId:dto.operacaoId,cotaId:share.id,quantidade:qty,cliente:name};
+      return {operacaoId:dto.operacaoId,cotaId:share.id,quantidade:qty,cliente:name,valorCentavos:credit?cents:0};
     });
   }
 

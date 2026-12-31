@@ -13,13 +13,13 @@ const post = (path:string, data:Rec) => api(root+path, {method:'POST', cache:'no
   headers:{'Content-Type':'application/json'}, body:JSON.stringify(data)});
 const money = (n:number) => brl(n/100);
 const fail = (e:unknown) => e instanceof Error ? e.message : 'Não foi possível concluir. Confira o relatório.';
-type Props = {poolId?:string; onClose:()=>void; onChanged:()=>void; reportOnly?:boolean; pendingOnly?:boolean};
+type Props = {poolId?:string; unitPrice?:number; onClose:()=>void; onChanged:()=>void; reportOnly?:boolean; pendingOnly?:boolean};
 
 export function OwnerOperations(props:Props) {
   const owner = useIsSuperAdmin();
   return owner ? <OwnerPanel {...props}/> : null;
 }
-function OwnerPanel({poolId,onClose,onChanged,reportOnly,pendingOnly}:Props) {
+function OwnerPanel({poolId,unitPrice,onClose,onChanged,reportOnly,pendingOnly}:Props) {
   const [report,setReport]=useState(!!reportOnly);
   const [self,setSelf]=useState(Boolean(poolId));
   const [email,setEmail]=useState('');
@@ -27,7 +27,7 @@ function OwnerPanel({poolId,onClose,onChanged,reportOnly,pendingOnly}:Props) {
   const [holder,setHolder]=useState('');
   const generic=(s:string)=>!s?.trim()||/^(administrador|admin|superadmin|super admin|bolão livre|sistema|sem nome|cotista|cliente)( |$)/i.test(s.trim());
   const [credit,setCredit]=useState(false);
-  const [cap,setCap]=useState(''),[due,setDue]=useState('');
+  const [due,setDue]=useState('');
   const [kind,setKind]=useState('bonus');
   const [reason,setReason]=useState('');
   const [error,setError]=useState('');
@@ -39,6 +39,8 @@ function OwnerPanel({poolId,onClose,onChanged,reportOnly,pendingOnly}:Props) {
   const sending=useRef(false);
   const delta=ownerCents(amount)*(kind==='desconto'?-1:1);
   const qty=Number(amount);
+  const unitCents=Math.round(Number(preview?.bolao?.valorCota??unitPrice)*100);
+  const saleCents=unitCents*qty;
   const operation=poolId?(credit?'Registrar venda a prazo':'Conceder cotas'):kind==='desconto'?'Debitar saldo':kind==='reembolso'?'Reembolsar em crédito':'Creditar saldo';
   function reset(){
     setPreview(null);setAccepted(false);setConfirmed(false);setError('');
@@ -53,8 +55,7 @@ function OwnerPanel({poolId,onClose,onChanged,reportOnly,pendingOnly}:Props) {
     setBusy(true);
     try {
       const data=await post('privado/consultar',{email:self?undefined:email.trim(),bolaoId:poolId});
-      if(credit && (!due || !ownerCents(cap) || Math.round(Number(data.bolao.valorCota)*100)*qty>ownerCents(cap)))
-        throw new Error('Informe vencimento e limite suficiente para cobrir a venda, até R$ 10.000,00.');
+      if(credit && !due) throw new Error('Informe o vencimento da venda.');
       if(poolId && data.bolao.livres!=null && qty>data.bolao.livres) throw new Error('A quantidade supera as cotas disponíveis.');
       if(!poolId && delta<0 && data.conta.saldoCentavos+delta<0) throw new Error('Saldo insuficiente. Disponível '+money(data.conta.saldoCentavos)+'.');
       setHolder(generic(data.conta.nome)?'':data.conta.nome);
@@ -69,7 +70,7 @@ function OwnerPanel({poolId,onClose,onChanged,reportOnly,pendingOnly}:Props) {
     const base={operacaoId:preview.id,usuarioId:conta.id,email:conta.email,motivo:reason.trim(),confirmado:true};
     try {
       const result=poolId
-        ? await post(credit?'privado/prazo':'privado/cortesia',{...base,titular:holder.trim(),...(credit?{tetoCentavos:ownerCents(cap),vencimento:due,aceitePrazo:accepted}:{}),bolaoId:poolId,quantidade:qty,aceiteTermoConfirmado:accepted,
+        ? await post(credit?'privado/prazo':'privado/cortesia',{...base,titular:holder.trim(),...(credit?{vencimento:due,aceitePrazo:accepted}:{}),bolaoId:poolId,quantidade:qty,aceiteTermoConfirmado:accepted,
           termoMandatoHash:termo.hash,limite:bolao.limite,concurso:bolao.concurso,valorCota:bolao.valorCota})
         : await post('ajuste',{...base,tipo:kind,valorCentavos:delta,saldoAnterior:conta.saldoCentavos});
       setDone(result);reset();
@@ -83,6 +84,7 @@ function OwnerPanel({poolId,onClose,onChanged,reportOnly,pendingOnly}:Props) {
         {report?'Voltar à operação':'Ver relatório privado'}</button>}
       {report ? <Ledger poolId={poolId} pendingOnly={pendingOnly}/> : done ? <section role="status" className={style.summary}>
         <strong>{poolId ? done.quantidade+(credit?' cota(s) a prazo para ':' cota(s) concedida(s) a ')+done.cliente : 'Novo saldo de '+done.cliente+' · '+money(done.saldoCentavos)}</strong>
+        {credit&&done.valorCentavos>0&&<strong>Venda registrada no financeiro · {money(done.valorCentavos)} a receber</strong>}
         {done.cotaId && <span>Cota · {done.cotaId}</span>}<small>Operação · {done.operacaoId}</small>
         <button type="button" className="admin-button" onClick={close}>Concluir</button>
       </section> : !preview ? <form className={style.stack} onSubmit={review}>
@@ -93,12 +95,14 @@ function OwnerPanel({poolId,onClose,onChanged,reportOnly,pendingOnly}:Props) {
             className={'admin-button'+(self===v?' admin-button-primary':'')} onClick={()=>setSelf(v)}>{v?'Minha conta':'Outra pessoa'}</button>)}</div>
           {poolId&&<label className="admin-field">Modalidade de lançamento<select value={credit?'prazo':'cortesia'} onChange={e=>setCredit(e.target.value==='prazo')}>
             <option value="cortesia">Cortesia sem cobrança</option><option value="prazo">Venda a prazo</option></select></label>}
-          {credit&&<><label className="admin-field">Limite desta venda em reais<input required inputMode="decimal" placeholder="100,00" value={cap} onChange={e=>setCap(e.target.value)}/></label>
-            <label className="admin-field">Vencimento (Brasília)<input required type="date" value={due} onChange={e=>setDue(e.target.value)}/></label></>}
+          {credit&&<label className="admin-field">Vencimento (Brasília)<input required type="date" value={due} onChange={e=>setDue(e.target.value)}/></label>}
           {!self && <label className="admin-field">E-mail da conta<input type="email" required maxLength={180} autoComplete="off" value={email} onChange={e=>setEmail(e.target.value)}/></label>}
           {!poolId && <label className="admin-field">Operação<select value={kind} onChange={e=>setKind(e.target.value)}>
             <option value="bonus">Adicionar crédito</option><option value="desconto">Retirar crédito</option><option value="reembolso">Reembolso em crédito</option></select></label>}
           <label className="admin-field">{poolId?'Quantidade de cotas':'Valor em reais'}<input required inputMode={poolId?'numeric':'decimal'} placeholder={poolId?'2':'50,00'} value={amount} onChange={e=>setAmount(e.target.value)}/></label>
+          {credit&&<output aria-live="polite">{/^\d{1,4}$/.test(amount)&&qty>=1&&qty<=1000&&unitCents>0
+            ? <strong>{qty} × {money(unitCents)} = {money(saleCents)} a receber</strong>
+            : 'Confira a quantidade e o preço da cota.'}</output>}
           <label className="admin-field">Motivo privado<textarea required minLength={5} maxLength={160} value={reason} onChange={e=>setReason(e.target.value)}/></label>
           <button className="admin-button admin-button-primary" disabled={busy}>{busy?'Consultando…':'Conferir dados'}</button>
         </fieldset>
@@ -107,12 +111,12 @@ function OwnerPanel({poolId,onClose,onChanged,reportOnly,pendingOnly}:Props) {
           <strong>{poolId?holder||'Identifique o titular':preview.conta.nome} {preview.conta.propria?'· Minha conta':''}</strong><span>{preview.conta.email}</span>
           {poolId ? <>
             {generic(preview.conta.nome)&&<label className="admin-field">Nome completo do titular deste CPF<input required maxLength={150} value={holder} onChange={e=>{setHolder(e.target.value);setConfirmed(false);setAccepted(false)}}/></label>}
-            {credit&&<span>Carteira após a venda · {money(preview.conta.saldoCentavos-Math.round(100*Number(preview.bolao.valorCota))*qty)}</span>}
+            {credit&&<span>Carteira após a venda · {money(preview.conta.saldoCentavos-saleCents)}</span>}
             <span>{modalityNames[preview.bolao.modalidade]} · Concurso {preview.bolao.concurso} · {poolCode(poolId)}</span>
-            <span>Limite · {dateTime(preview.bolao.limite)} (Brasília)</span>
+            <span>Encerramento das vendas · {dateTime(preview.bolao.limite)} (Brasília)</span>
             <span>{preview.bolao.livres??'Sem limite de'} cotas livres · Valor unitário de referência {brl(preview.bolao.valorCota)}</span>
-            <strong>{qty} {qty===1?'cota':'cotas'} · {credit?'A receber '+brl(Number(preview.bolao.valorCota)*qty):'Cobrança R$ 0,00'}</strong>
-            {credit&&<span>Limite {money(ownerCents(cap))} · Vencimento {due.split('-').reverse().join('/')} · Novas compras bloqueadas até a quitação.</span>}
+            <strong>{qty} {qty===1?'cota':'cotas'} · {credit?'A receber '+money(saleCents):'Cobrança R$ 0,00'}</strong>
+            {credit&&<span>Vencimento {due.split('-').reverse().join('/')} · Novas compras bloqueadas até a quitação.</span>}
           </> : <>
             <strong>{operation} · {money(Math.abs(delta))}</strong>
             <span>Saldo atual {money(preview.conta.saldoCentavos)}</span><strong>Após o ajuste {money(preview.conta.saldoCentavos+delta)}</strong>
@@ -131,7 +135,7 @@ function OwnerPanel({poolId,onClose,onChanged,reportOnly,pendingOnly}:Props) {
   </AdminDrawer>;
 }
 
-function Ledger({poolId,pendingOnly}:{poolId?:string;pendingOnly?:boolean}) {
+function Ledger({poolId,pendingOnly}:{poolId?:string; unitPrice?:number;pendingOnly?:boolean}) {
   const [message,setMessage]=useState('');
   const [items,setItems]=useState<Rec[]>([]);
   const [email,setEmail]=useState(''),[type,setType]=useState(pendingOnly?'pendente':'');
@@ -176,7 +180,7 @@ function Ledger({poolId,pendingOnly}:{poolId?:string;pendingOnly?:boolean}) {
         <summary>{dateTime(row.criadoEm)} · {d.nome} · {title}</summary>
         <p>{d.email} · Conta {d.usuarioId}</p>
         {settlement?<p>{d.forma} · Pagamento {d.pagamentoId} · Cota {d.cotaId} · Bolão {d.bolaoId}</p>:d.cotaId?<><p>{poolCode(d.bolaoId)} · {modalityNames[d.modalidade]} #{d.concurso} · Ocupação {d.ocupadasAntes} → {d.ocupadasDepois}</p>
-          <p>Referência por cota {brl(d.valorCota)} · {d.dividaCentavos?d.quantidade+" cota(s) · Teto "+money(d.tetoCentavos)+" · Vencimento "+dateTime(d.vencimento)+" · Pagamento "+d.pagamentoId:"Cobrança R$ 0,00"} · Limite {dateTime(d.limite)}</p>
+          <p>Referência por cota {brl(d.valorCota)} · {d.dividaCentavos?d.quantidade+" cota(s) · Vencimento "+dateTime(d.vencimento)+" · Pagamento "+d.pagamentoId:"Cobrança R$ 0,00"} · Limite {dateTime(d.limite)}</p>
           <p>Bolão {d.bolaoId} · Cota {d.cotaId}</p><p>Termo {d.versaoTermo} · {d.aceiteProprio?'Aceite próprio':'Aceite atestado pelo operador'}</p></>
         :<><p>{d.tipo} · Saldo {money(d.saldoAnterior)} → {money(d.saldoAtual)}</p><p>Movimento {d.movimentoId}</p></>}
         <p>Motivo · {d.motivo}</p><p>Responsável · {d.autor} · {d.autorEmail}</p><small>Operação {row.id}</small>

@@ -103,7 +103,8 @@ function AdminDashboardContent({ testMode }: { testMode: boolean }) {
 
   const [showPoolForm, setShowPoolForm] = useState(false);
   const [poolFor, setPoolFor] = useState<RecordValue | null>(null);
-  const [gamesTab, setGamesTab] = useState<'bolaos' | 'banco'>('bolaos');
+  const [gamesTab, setGamesTab] = useState<'bolaos' | 'banco'>(searchParams.get('aba')==='banco'?'banco':'bolaos');
+  useEffect(()=>{if(view==='jogos'&&searchParams.get('aba')==='banco')setGamesTab('banco');},[view,searchParams]);
   const [updatedAt, setUpdatedAt] = useState<Date | null>(null);
   const requestSequence = useRef(0);
   const load = useCallback(async (quiet = false) => {

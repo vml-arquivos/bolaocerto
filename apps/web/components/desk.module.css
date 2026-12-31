@@ -1,0 +1,11 @@
+.box{margin:12px 0;background:var(--surface,#fff);border:1px solid var(--border,#d6e3ed);border-left:4px solid #07876c;border-radius:13px;overflow-wrap:anywhere;min-width:0}
+.box summary{padding:13px 16px;font-weight:700;cursor:pointer}
+.box summary span{font-weight:500;font-size:.85rem;margin-left:10px}
+.content,.content section,.content label{display:grid;grid-template-columns:minmax(0,1fr);gap:12px;min-width:0}
+.content{padding:4px 16px 16px}.content section{padding:14px;background:var(--surface-muted,#f1f6fa);border-radius:12px}
+.bar{display:flex;flex-wrap:wrap;gap:8px;align-items:center}
+.content button,.content a,.content select,.content input{font:inherit;font-size:.875rem;color:inherit;border:1px solid var(--border,#cddae4);border-radius:9px;background:var(--surface,#fff);min-height:42px;padding:9px 12px;max-width:100%;min-width:0;white-space:normal}
+.content button,.content a{cursor:pointer;font-weight:600;text-decoration:none}
+.content input{flex:1 1 240px}.content select{width:100%}
+.content :is(a,button):hover{border-color:#079373}
+.content p{margin:0;line-height:1.5}

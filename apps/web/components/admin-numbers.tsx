@@ -1,5 +1,7 @@
 'use client';
 
+import { useSearchParams } from 'next/navigation';
+import { compareGames, planGames } from '../lib/desk';
 import { FormEvent, useCallback, useEffect, useMemo, useRef, useState } from 'react';
 import { api, dateTime, Empty, modalityNames, Notify, Panel, Rec } from './admin-ui';
 
@@ -29,6 +31,7 @@ function useRules() {
 
 /** Banco de números: gerar, digitar e guardar jogos para reaproveitar nos bolões e, depois, cruzar com os resultados. */
 export function NumbersBank({ notify }: { notify: Notify }) {
+  const preview = useSearchParams()?.get('aba') === 'banco';
   const notifyRef = useRef(notify);
   notifyRef.current = notify;
   const { rules, prices } = useRules();
@@ -39,7 +42,7 @@ export function NumbersBank({ notify }: { notify: Notify }) {
   const [filter, setFilter] = useState({ modalidade: '', origem: '', dezenas: '', busca: '', semUso: false });
   const [loading, setLoading] = useState(true);
 
-  const [gen, setGen] = useState({ modalidade: 'megasena', quantidade: '10', dezenas: '6', estrategia: 'equilibrado', fixos: '', excluir: '', rotulo: '', salvar: true });
+  const [gen, setGen] = useState({ modalidade: 'megasena', quantidade: '10', dezenas: '6', estrategia: 'equilibrado', fixos: '', excluir: '', rotulo: '', salvar: !preview });
   const [genBusy, setGenBusy] = useState(false);
   const [genOut, setGenOut] = useState<Rec | null>(null);
   const [manual, setManual] = useState({ modalidade: 'megasena', jogos: '', rotulo: '' });
@@ -103,14 +106,25 @@ export function NumbersBank({ notify }: { notify: Notify }) {
     try { await navigator.clipboard.writeText((item.numeros as number[]).map(pad).join(' ')); notify('success', 'Números copiados.'); } catch { notify('error', 'Não foi possível copiar.'); }
   }
 
+  const [budget,setBudget]=useState('');
   const unitCents = prices[`${gen.modalidade}:${gen.dezenas}`];
   const total = Math.min(Math.max(Math.trunc(Number(gen.quantidade) || 0), 0), 100);
+  const plan=planGames(budget,unitCents??0);
+  const analysis=useMemo(()=>genOut?.jogos?compareGames(genOut.jogos):null,[genOut]);
   const manualRule = rule(manual.modalidade);
 
   return <>
     <div className="admin-mini-stats"><span>Jogos guardados <strong>{summary.total}</strong></span>{Object.entries(summary.porModalidade).map(([key, count]) => <span key={key}>{modalityNames[key] ?? key} <strong>{count}</strong></span>)}</div>
     <div className="bank-forms">
       <Panel title="Gerar números">
+        <details className="admin-note">
+          <summary>Assistente de jogos · simular por orçamento</summary>
+          <p>Escolha a modalidade e a quantidade de dezenas no formulário. O cálculo usa a tabela do sistema e inclui apenas o custo dos jogos.</p>
+          <label className="admin-field">Orçamento em reais<input inputMode="decimal" placeholder="Ex. 60,00" value={budget} onChange={e=>setBudget(e.target.value)}/></label>
+          {!unitCents?<p>Preço indisponível para esta seleção.</p>:plan?<><p>{plan.qty} jogo(s) de {gen.dezenas} dezenas · {brl(plan.cost)} · sobra {brl(plan.left)}. Até 100 por lote.</p>
+          <button type="button" disabled={!plan.qty||genBusy} className="admin-button" onClick={()=>{setGenOut(null);setGen({...gen,quantidade:String(plan.qty),salvar:false});notify('success','Prévia preparada. Confira os parâmetros e clique em gerar.');}}>Preparar prévia sem salvar</button></>:<p>Informe o valor sem separador de milhar.</p>}
+          <small>Nenhum método prevê o sorteio. Esta simulação não registra apostas.</small>
+        </details>
         <form className="admin-form-grid admin-form-grid-three" onSubmit={generate}>
           <label className="admin-field"><span>Jogo</span><select value={gen.modalidade} onChange={(event) => setGen({ ...gen, modalidade: event.target.value })}>{rules.map((item) => <option key={item.modalidade} value={item.modalidade}>{modalityNames[item.modalidade] ?? item.modalidade}</option>)}</select></label>
           <label className="admin-field"><span>Quantos jogos (1 a 100)</span><input type="number" min={1} max={100} inputMode="numeric" value={gen.quantidade} onChange={(event) => setGen({ ...gen, quantidade: event.target.value })} /></label>
@@ -122,7 +136,8 @@ export function NumbersBank({ notify }: { notify: Notify }) {
           <label className="admin-toggle-row admin-field-wide"><input type="checkbox" checked={gen.salvar} onChange={(event) => setGen({ ...gen, salvar: event.target.checked })} /><span><strong>Guardar no banco de números</strong><small>Desmarque só se quiser apenas ver os jogos.</small></span></label>
           <div className="admin-field admin-field-wide"><button className="admin-button admin-button-primary" disabled={genBusy || !rules.length}>{genBusy ? 'Gerando…' : `Gerar ${total || ''} ${total === 1 ? 'jogo' : 'jogos'}`}</button>{unitCents !== undefined && total > 0 && <small className="admin-help"> Se apostar: {brl(unitCents)} por jogo · {brl(unitCents * total)} no total.</small>}</div>
         </form>
-        {genOut && <div className="bank-result"><strong>{genOut.quantidade} {genOut.quantidade === 1 ? 'jogo gerado' : 'jogos gerados'} · {genOut.dezenas} números · custo na CAIXA {brl(genOut.custoTotalCentavos ?? 0)}</strong><small>{genOut.aviso}</small><ol>{(genOut.jogos as Rec[]).map((game) => <li key={game.ordem}><Balls numbers={game.numeros} /></li>)}</ol></div>}
+        {genOut && <div className="bank-result"><strong>{genOut.quantidade} {genOut.quantidade === 1 ? 'jogo gerado' : 'jogos gerados'} · {genOut.dezenas} números · custo na CAIXA {brl(genOut.custoTotalCentavos ?? 0)}</strong><small>{genOut.aviso}</small>
+        {analysis&&<p>{analysis.different} dezenas distintas no lote · {analysis.duplicates} jogos repetidos · maior coincidência entre dois jogos: {analysis.most} dezenas.</p>}<ol>{(genOut.jogos as Rec[]).map((game) => <li key={game.ordem}><Balls numbers={game.numeros} /></li>)}</ol></div>}
       </Panel>
 
       <Panel title="Digitar números">

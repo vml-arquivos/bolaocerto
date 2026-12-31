@@ -36,13 +36,16 @@ async function main(){
  a.equal((await svc.lookup(o,{email:u.email})).conta.saldoCentavos,4000);
  console.log('OK carteira');
  const b2=await pool();
- const credit=(who,cap=6000)=>Object.assign(new CreditDto(),grant,base(who),{bolaoId:b2.id,aceitePrazo:true,tetoCentavos:cap,vencimento:'2032-01-01'});
+ const credit=(who,cap)=>Object.assign(new CreditDto(),grant,base(who),{bolaoId:b2.id,aceitePrazo:true,...(cap===undefined?{}:{tetoCentavos:cap}),vencimento:'2032-01-01'});
  await a.rejects(svc.grant(o,credit(u,5999)),/limite/);
+ await a.rejects(svc.grant(o,Object.assign(credit(u),{valorCota:'29.99'})),/Atualize a prévia/);
  await race(()=>svc.grant(o,credit(u)));
  const open=await svc.ledger(o,{tipo:'pendente',email:u.email});
  a.equal(open.items.length,1);
  const row=open.items[0].payloadDepois;
  a.equal(row.valorCentavos,6000);
+ const audit=(await svc.ledger(o,{tipo:'prazo',email:u.email})).items[0].payloadDepois;
+ a.equal(audit.tetoCentavos,undefined);a.equal(audit.dividaCentavos,6000);
  const balance=async who=>(await svc.lookup(o,{email:who.email})).conta.saldoCentavos;
  a.equal(await balance(u),-2000);
  const sales=async()=>Number((await db.pagamento.aggregate({where:{status:'confirmado'},_sum:{valorBruto:true}}))._sum.valorBruto);
@@ -87,7 +90,7 @@ async function main(){
  await svc.manage(o,manage(o,me,'excluir'));
  a.equal(await balance(o),0);a.equal(await sales(),0);
  console.log('OK titular real e exclusão lógica');
- const sale=await svc.grant(o,credit(u));
+ const sale=await svc.grant(o,credit(u));a.equal(sale.valorCentavos,6000);
  const pay=await db.pagamento.findUniqueOrThrow({where:{cotaId:sale.cotaId}});
  await db.carteiraMovimento.delete({where:{chave:'prazo:'+pay.id}});
  await db.pagamento.update({where:{id:pay.id},data:{status:'pendente',confirmadoEm:null,formaBaixa:null}});
@@ -127,6 +130,6 @@ async function main(){
  console.log('OK cancelamento do boleto independente da venda');
  console.log('OK dashboard, fluxo e busca');
  console.log('OK boleto simulado, valor divergente, webhook repetido e quitação');
- console.log('OK venda a prazo, teto, bloqueio individual, quitação concorrente, liberação e dívida própria');
+ console.log('OK venda a prazo, total automático, bloqueio individual, quitação concorrente, liberação e dívida própria');
 }
 main().catch(e=>{console.error(e.stack);process.exitCode=1}).finally(()=>db.$disconnect());

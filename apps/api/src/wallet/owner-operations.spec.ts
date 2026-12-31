@@ -37,6 +37,8 @@ describe('Operações privadas',()=>{
       tetoCentavos:1000,vencimento:'2035-01-01',aceitePrazo:true};
     const metadata={metatype:CreditDto,type:'body' as const};
     expect(await pipe.transform({...dto},metadata)).toBeInstanceOf(CreditDto);
+    const {tetoCentavos,...automatic}=dto;
+    expect(await pipe.transform(automatic,metadata)).toBeInstanceOf(CreditDto);
     for(const key of ['confirmado','aceiteTermoConfirmado','aceitePrazo'])
       await expect(pipe.transform({...dto,[key]:'false'},metadata)).rejects.toThrow();
   });
