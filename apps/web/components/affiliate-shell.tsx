@@ -1,6 +1,7 @@
 'use client';
 import { inPreview, previewNotice } from '../lib/panel-preview';
 import Link from 'next/link';
+import { NavIcon } from './admin-nav-icons';
 import { useSearchParams } from 'next/navigation';
 import { ReactNode } from 'react';
 import { ThemeToggle } from './theme-toggle';
@@ -46,7 +47,7 @@ export function AffiliateShell({ children }: { children: ReactNode }) {
       <div className="aff-actions"><ThemeToggle /><InstallAppButton label="Instalar app" hideWhenInstalled className="aff-install" /><button type="button" className="aff-logout" onClick={() => void logout()}>Sair</button></div>
     </header>
     <main className="aff-main" id="afiliado-main">{children}</main>
-    <nav className="aff-bottomnav" aria-label="Navegação do aplicativo do afiliado">{BOTTOM.map(([key, label, icon]) => <Link key={key} href={href(key)} aria-current={bottomActive === key ? 'page' : undefined}><span aria-hidden="true">{icon}</span><span>{label}</span></Link>)}</nav>
+    <nav className="aff-bottomnav" aria-label="Navegação do aplicativo do afiliado">{BOTTOM.map(([key, label]) => <Link key={key} href={href(key)} aria-current={bottomActive === key ? 'page' : undefined}><span aria-hidden="true"><NavIcon name={key==='visao'?'vitrine':key==='clientes'?'equipe':key}/></span><span>{label}</span></Link>)}</nav>
   </div>;
 }
 

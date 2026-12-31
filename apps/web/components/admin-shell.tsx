@@ -24,14 +24,14 @@ const topItems = [
 /** Grupos que abrem e fecham; só o grupo da tela atual fica aberto. Financeiro e Operação são itens únicos com abas. */
 const groups = [
   {
-    label: 'Jogos e vendas',
+    label: 'Jogos e vendas', icon: 'jogos',
     items: [
       ['concursos', 'Concursos', 'CO'],
       ['boloes', 'Bolões', 'BO'],
     ],
   },
   {
-    label: 'Usuários',
+    label: 'Usuários', icon: 'equipe',
     items: [
       ['crm', 'Clientes (cotistas)', 'CR'],
       ['afiliados', 'Afiliados', 'AF'],
@@ -42,7 +42,7 @@ const groups = [
     ],
   },
   {
-    label: 'Administração',
+    label: 'Administração', icon: 'usuarios',
     items: [
       ['vitrine', 'Página inicial', 'PI'],
       ['blog', 'Blog e SEO', 'BG'],
@@ -151,7 +151,7 @@ export function AdminShell({ children, testMode = false }: { children: ReactNode
         onFocus={(event) => showTooltip(label, event.currentTarget)}
         onBlur={hideTooltip}
         aria-current={activeKey === key ? 'page' : undefined}
-        data-label={label}
+        data-label={label} aria-label={label}
         title={collapsed ? label : undefined}
       >
         <span className="admin-nav-icon" aria-hidden="true"><NavIcon name={key} fallback={icon} /></span><span>{label}</span>
@@ -162,23 +162,24 @@ export function AdminShell({ children, testMode = false }: { children: ReactNode
   return (
     <div className="admin-app">
       <a className="skip-link" href="#admin-main-content">Pular para o conteúdo</a>
-      <aside className={`admin-sidebar ${open ? 'is-open' : ''} ${collapsed ? 'is-collapsed' : ''}`}>
+      <aside id="bl-sidebar" className={`admin-sidebar ${open ? 'is-open' : ''} ${collapsed ? 'is-collapsed' : ''}`}>
         <div className="admin-brand">
           <span className="admin-brand-mark"><img src="/brand/bl-app-icon.png" alt="" aria-hidden="true" /></span>
-          <span><strong>Bolão Livre</strong><small>Painel</small></span>
+          <span><strong>Bolão Livre</strong><small>Painel de gestão</small></span>
+          <button type="button" className="bl-menu-close" aria-label="Fechar menu lateral" onClick={()=>setOpen(false)}><NavIcon name="fechar"/></button>
         </div>
         {testMode && <div className="admin-environment is-test-mode"><span className="admin-status-dot" /><span>Modo de teste</span></div>}
         {testMode && <p className="admin-environment-note">Não faça pagamentos de verdade.</p>}
         <nav className="admin-nav" aria-label="Menu do painel">
           {visibleTop.length > 0 && <div className="admin-nav-top">{visibleTop.map(([key, label, icon]) => navLink(key, label, icon))}</div>}
           {visibleGroups.filter((group) => group.label !== 'Administração').map((group) => (
-            <details className="admin-nav-group" key={`${group.label}-${activeKey}-${collapsed}`} open={collapsed || group.items.some(([key]) => key === activeKey)}><summary className="admin-nav-label">{group.label}</summary>
+            <details className="admin-nav-group" key={`${group.label}-${activeKey}-${collapsed}`} open={collapsed || group.items.some(([key]) => key === activeKey)}><summary className="admin-nav-label"><span className="admin-nav-icon" aria-hidden="true"><NavIcon name={group.icon}/></span><span>{group.label}</span></summary>
               {group.items.map(([key, label, icon]) => navLink(key, label, icon))}
             </details>
           ))}
           <div className="admin-nav-top">{visibleHubItems.map(([key, label, icon]) => navLink(key, label, icon))}</div>
           {visibleGroups.filter((group) => group.label === 'Administração').map((group) => (
-            <details className="admin-nav-group" key={`${group.label}-${activeKey}-${collapsed}`} open={collapsed || group.items.some(([key]) => key === activeKey)}><summary className="admin-nav-label">{group.label}</summary>
+            <details className="admin-nav-group" key={`${group.label}-${activeKey}-${collapsed}`} open={collapsed || group.items.some(([key]) => key === activeKey)}><summary className="admin-nav-label"><span className="admin-nav-icon" aria-hidden="true"><NavIcon name={group.icon}/></span><span>{group.label}</span></summary>
               {group.items.map(([key, label, icon]) => navLink(key, label, icon))}
             </details>
           ))}
@@ -208,7 +209,7 @@ export function AdminShell({ children, testMode = false }: { children: ReactNode
       {open && <button className="admin-overlay" aria-label="Fechar menu" onClick={() => setOpen(false)} />}
       <section className={`admin-content ${collapsed ? 'is-collapsed-content' : ''}`}>
         <header className="admin-topbar">
-          <button type="button" className="admin-menu-toggle" onClick={() => setOpen((value) => !value)} aria-label="Abrir menu">Menu</button>
+          <button type="button" className="admin-menu-toggle" onClick={() => setOpen((value) => !value)} aria-label="Abrir menu" aria-expanded={open} aria-controls="bl-sidebar"><NavIcon name="menu"/>Menu</button>
           <div className="admin-topbar-context"><strong>{viewTitle(current, titles[current] || 'Painel')}</strong></div>
           <div className="admin-topbar-actions">
             <ThemeToggle />

@@ -1,4 +1,5 @@
 'use client';
+import { NavIcon } from './admin-nav-icons';
 import { inPreview, previewNotice, previewTab } from '../lib/panel-preview';
 
 import Link from 'next/link';
@@ -254,6 +255,6 @@ export function LotteryArea() {
         <Messages pools={allPools} preset={talk} onRead={markRead} notify={notify} />
       </>}
     </main>
-    <nav className="aff-bottomnav lot-bottomnav" aria-label="Navegação da lotérica">{TABS.map(([key, label]) => <Link key={key} href={key === 'jogos' ? '/loterica' : `/loterica?aba=${key}`} aria-current={tab === key ? 'page' : undefined}><span aria-hidden="true">{key === 'jogos' ? '▦' : key === 'registrados' ? '✓' : '✉'}</span>{label}</Link>)}<button type="button" onClick={() => void logout()}><span aria-hidden="true">⎋</span>Sair</button></nav>
+    <nav className="aff-bottomnav lot-bottomnav" aria-label="Navegação da lotérica">{TABS.map(([key, label]) => <Link key={key} href={key === 'jogos' ? '/loterica' : `/loterica?aba=${key}`} aria-current={tab === key ? 'page' : undefined}><span aria-hidden="true"><NavIcon name={key}/></span>{label}</Link>)}<button type="button" onClick={() => void logout()}><span aria-hidden="true"><NavIcon name="sair"/></span>Sair</button></nav>
   </div>;
 }

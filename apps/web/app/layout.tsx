@@ -3,6 +3,7 @@ import './globals.css';
 import './details.css';
 import './stats.css';
 import './styles/18-layout.css';
+import './styles/19-navigation.css';
 import type { Metadata, Viewport } from 'next';
 import { ClientAppNav } from '../components/client-app-nav';
 import { PwaRegister } from '../components/pwa-register';

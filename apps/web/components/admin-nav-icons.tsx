@@ -2,6 +2,16 @@ import type { ReactNode } from 'react';
 
 /* Ícones do menu do painel: traço fino, mesmo tamanho e mesma espessura em todos (24×24, traço 1,75). */
 const P: Record<string, ReactNode> = {
+  jogos: <><rect x="3" y="3" width="18" height="18" rx="5"/><circle cx="8" cy="8" r="1"/><circle cx="16" cy="16" r="1"/><circle cx="12" cy="12" r="1"/></>,
+  equipe: <><circle cx="9" cy="8" r="3.3"/><path d="M3 20v-1a6 5 0 0 1 12 0v1M16 5a3.2 3.2 0 0 1 0 6.2m1 3.1a5 5 0 0 1 4 5"/></>,
+  paineis: <><rect x="3" y="4" width="18" height="16" rx="3"/><path d="M3 9h18M10 9v11"/></>,
+  cotas: <><path d="M3 5h18v5a2 2 0 0 0 0 4v5H3v-5a2 2 0 0 0 0-4zM14 5v2m0 4v2m0 4v2"/></>,
+  mais: <><circle cx="5" cy="12" r="1.3"/><circle cx="12" cy="12" r="1.3"/><circle cx="19" cy="12" r="1.3"/></>,
+  mensagens: <><rect x="3" y="5" width="18" height="14" rx="3"/><path d="m4 7 8 6 8-6"/></>,
+  registrados: <><circle cx="12" cy="12" r="9"/><path d="m8 12 3 3 5-6"/></>,
+  vendas: <><path d="M4 18 10 12l4 3 6-9m-7 0h7v7"/></>,
+  menu: <path d="M3 6h18M3 12h18M3 18h18"/>,
+  fechar: <path d="m6 6 12 12M18 6 6 18"/>,
   'visao-geral': <><rect x="3.5" y="3.5" width="7" height="8" rx="1.5" /><rect x="13.5" y="3.5" width="7" height="5" rx="1.5" /><rect x="13.5" y="11.5" width="7" height="9" rx="1.5" /><rect x="3.5" y="14.5" width="7" height="6" rx="1.5" /></>,
   pendencias: <><rect x="4" y="4" width="16" height="17" rx="3"/><path d="M9 3h6v3H9zM8 11l1 1 2-2m3 1h2M8 16h1m4 0h3"/></>,
   relatorios: <><path d="M4 20V4" /><path d="M4 20h16" /><path d="M8 16v-5" /><path d="M12.5 16V8" /><path d="M17 16v-3" /></>,
