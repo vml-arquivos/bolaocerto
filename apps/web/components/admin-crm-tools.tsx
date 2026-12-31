@@ -278,7 +278,7 @@ export function ClientFicha({ id, onClose, onChanged, notify, onEdit }: { id: st
 /* Controle de cotas por bolão                                                */
 /* -------------------------------------------------------------------------- */
 
-const FILTERS: Array<[string, string]> = [['todos', 'Todas'], ['pagas', 'Pagas'], ['aguardando', 'Aguardando pagamento'], ['canceladas', 'Canceladas'],['divergencias','Divergências'],['fiscal','Notas a conferir'],['vencidas','Reservas vencidas']];
+const FILTERS: Array<[string, string]> = [['todos', 'Todas'], ['pagas', 'Pagas'], ['aguardando', 'Aguardando pagamento'], ['canceladas', 'Canceladas'],['divergencias','Divergências'],['fiscal','Notas a conferir'],['vencidas','Reservas vencidas'],['transferencia','Transferências incompletas']];
 
 export function PoolControlView({ notify }: { notify: Notify }) {
   const [term,setTerm]=useState('');
@@ -366,7 +366,7 @@ export function PoolDetail({ id, onClose, onChanged, notify, onRegister,initialS
   useEffect(()=>{
     if(!ready)return;
     if(initialFocus==='todos'){if(initialShare)document.getElementById('bl-participants')?.focus();return;}
-    const anchor=['prova','visibilidade'].includes(initialFocus)?'bl-files':initialFocus==='jogos'?'bl-games':['fiscal','divergencias','vencidas'].includes(initialFocus)?'bl-participants':'bl-issues';
+    const anchor=['prova','visibilidade','registro'].includes(initialFocus)?'bl-files':initialFocus==='jogos'?'bl-games':['fiscal','divergencias','vencidas','transferencia'].includes(initialFocus)?'bl-participants':'bl-issues';
     const node=document.getElementById(anchor);
     if(anchor==='bl-games'&&node?.parentElement instanceof HTMLDetailsElement)node.parentElement.open=true;
     node?.focus();

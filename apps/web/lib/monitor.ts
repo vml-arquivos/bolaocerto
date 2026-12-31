@@ -28,7 +28,8 @@ export function classify(pool: RecordData, now: number) {
   const cutoff = Date.parse(String(pool.corte));
   const draw = Date.parse(String(pool.sorteio));
   if (Number(pool.divergencias) > 0) add('divergencias', 'Conferir pagamento (' + pool.divergencias + ')', 0);
-  if (live && pool.horaIncerta && !pool.cortePosterior)
+  if (live && pool.conflitoCadastro) add('horario','Conferir limite cadastrado',1);
+  else if (live && pool.horaIncerta && !pool.cortePosterior)
     add('hora', 'Confirmar hora do sorteio', 1);
   else if (live && cutoff >= draw) add('horario', 'Revisar horários', 1);
   if (pool.status !== 'cancelado' && sold && Number(pool.provas) > 0 && pool.comprovantesVisiveis === 0)
@@ -52,6 +53,8 @@ export function classify(pool: RecordData, now: number) {
 }
 export function matchesParticipant(r: RecordData, key: string) {
   switch (key) {
+    case 'transferencia':
+      return r.transferenciaIncompleta === true;
     case 'divergencias':
       return Boolean(r.divergencia);
     case 'fiscal':

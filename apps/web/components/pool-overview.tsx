@@ -29,7 +29,7 @@ export function PoolOverview({ data, id }: { data: Rec; id: string }) {
     ['Situação', label(s.status)], ['Cadastro', dateTime(s.criadoEm)],
     ['Início de venda', s.inicio ? dateTime(s.inicio) : 'Sem início programado'],
     ['Fim programado', s.fim ? dateTime(s.fim) : 'Limite do concurso'],
-    ['Limite do concurso', dateTime(s.corte)], ['Sorteio', drawLabel(s, dateTime)],
+    ['Limite de venda', dateTime(s.corte)], ['Sorteio', drawLabel(s, dateTime)],
     ['Envio à lotérica', dateTime(s.enviadoEm)], ['Visto pela lotérica', dateTime(s.vistoEm)],
     ['Registro', s.registradoEm ? dateTime(s.registradoEm) : s.registrado == null ? '—' : s.registrado ? 'Confirmado' : 'Sem confirmação'],
     ['Comprovantes de aposta', proofLabel(s)],

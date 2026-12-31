@@ -2,7 +2,7 @@ import { BadRequestException, ConflictException, ServiceUnavailableException } f
 import { ConfigService } from '@nestjs/config';
 import { Prisma, StatusNotaFiscal, StatusPagamento } from '@prisma/client';
 import { AuthUser } from '../auth/auth.utils';
-import { FocusNfseClient, brazilStamp, buildFocusBody, defaultIbsCbs, defaultMunicipalCode, defaultNbs, explainFocusError, mapFocusStatus } from './nfse.focus';
+import { FocusNfseClient, focusSubmissionTime, brazilStamp, buildFocusBody, defaultIbsCbs, defaultMunicipalCode, defaultNbs, explainFocusError, mapFocusStatus } from './nfse.focus';
 import { ADDRESS_MISSING, lookupCepAddress, NfseService } from './nfse.service';
 
 const admin = { id: 'admin-1', papel: 'admin' } as AuthUser;
@@ -329,4 +329,15 @@ describe('NfseService com a Focus NFe', () => {
     const pending = await setup({ values: { NFSE_MUNICIPAL_REGISTER: '' } }).service.settings();
     expect(pending).toMatchObject({ pronto: false, faltando: ['NFSE_MUNICIPAL_REGISTER'] });
   });
+});
+
+it.each([
+  ['2026-12-31T14:05:23Z','2026-12-31T11:05:13-0300'],
+  ['2027-01-01T03:00:04Z','2027-01-01T00:00:00-0300'],
+  ['2027-01-01T02:59:59Z','2026-12-31T23:59:49-0300'],
+])('preserva a competência da DPS em %s', (when, expected) => {
+  const now = new Date(when);
+  const stamp = brazilStamp(focusSubmissionTime(now));
+  expect(stamp.dataEmissao).toBe(expected);
+  expect(stamp.competencia).toBe(brazilStamp(now).competencia);
 });

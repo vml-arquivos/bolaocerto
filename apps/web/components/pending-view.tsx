@@ -233,7 +233,9 @@ export function PendingView({ compact = false, assistant=false }: { compact?: bo
               {response.found.slice(0,5).map(({p,key,label})=><article key={p.id+key} className={css.result}>
                 <div><strong>{poolCode(p.id)} · #{p.concurso} · {label}</strong>
                 <small>{p.responsavel}{p.teste?' · Teste':''}{p.arquivado?' · Arquivado':''}</small>
-                <p>{guidance[key]}</p></div>
+                <p>{key==='registro' && (p.provas>0 || p.comprovanteExterno)
+                    ? 'Já existe comprovante. Compare o concurso e as dezenas com o bilhete antes de confirmar o registro.'
+                    : guidance[key]}</p></div>
                 {canSheet&&<Link className="admin-button" href={'/admin?view=controle&bolao='+p.id+'&foco='+key}>Ver ficha</Link>}
               </article>)}
               {response.found.length>5&&<small>Exibindo as cinco primeiras tarefas por prioridade e presença de cotas pagas.</small>}
@@ -368,7 +370,8 @@ export function PendingView({ compact = false, assistant=false }: { compact?: bo
                     {p.arquivado ? ' · Arquivado' : ''}
                   </p>
                   <small>
-                    Limite {dateTime(p.corte)} · Sorteio {drawLabel(p, dateTime)}
+                    Venda até {dateTime(p.corte)} · Sorteio {drawLabel(p, dateTime)} (Brasília)
+                    {p.conflitoCadastro && p.corteConfigurado && <><br/>Limite cadastrado · {dateTime(p.corteConfigurado)}</>}
                   </small>
                   {key === 'fiscal' && (
                     <small>
@@ -382,7 +385,9 @@ export function PendingView({ compact = false, assistant=false }: { compact?: bo
                       {proofLabel(p)}
                     </small>
                   )}
-                  <p>{guidance[key]}</p>
+                  <p>{key==='registro' && (p.provas>0 || p.comprovanteExterno)
+                    ? 'Já existe comprovante. Compare o concurso e as dezenas com o bilhete antes de confirmar o registro.'
+                    : guidance[key]}</p>
                 </div>
                 {canSheet && (
                   <Link

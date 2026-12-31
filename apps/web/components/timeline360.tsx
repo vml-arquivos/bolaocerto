@@ -97,8 +97,8 @@ export function Timeline360({ data }: { data: Rec }) {
         {confirmed.length}
       </p>
       <p>
-        Janela de venda prevista · {dateTime(s.inicio)} até {dateTime(s.fim ?? s.corte)} · Limite do concurso{' '}
-        {dateTime(s.corte)}
+        {s.inicio && <>Início · {dateTime(s.inicio)} · </>}Venda até {dateTime(s.corte)} (Brasília)
+        {s.conflitoCadastro && s.corteConfigurado && <> · Limite cadastrado {dateTime(s.corteConfigurado)}</>}
       </p>
       <p>
         Registro ·{' '}

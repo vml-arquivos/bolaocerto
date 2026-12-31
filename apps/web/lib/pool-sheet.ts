@@ -11,7 +11,8 @@ export function sheetIssues(s: Fields, rows: Fields[], gameCount: number, now: n
   const cutoff = Date.parse(String(s.corte));
   const draw = Date.parse(String(s.sorteio));
   if (active && s.horaIncerta) issues.push('A importação indica meia-noite. Confira a hora do sorteio na fonte oficial antes de ajustar o limite.');
-  if (active && cutoff >= draw && (!s.horaIncerta || s.cortePosterior)) issues.push('Confira os horários. O limite do concurso coincide com o sorteio ou vem depois dele.');
+  if (active && s.conflitoCadastro) issues.push('O limite cadastrado conflita com o sorteio. A venda usa o limite de segurança.');
+  else if (active && cutoff >= draw && (!s.horaIncerta || s.cortePosterior)) issues.push('Confira os horários. O limite do concurso coincide com o sorteio ou vem depois dele.');
   if (active && !gameCount) issues.push('Os números ainda não foram definidos.');
   if (active && s.registrado === false) issues.push(cutoff <= now
     ? 'Prazo encerrado sem confirmação de registro. Confira a situação na operação.'
@@ -58,6 +59,7 @@ export function drawLabel(pool: Fields, format: (v: unknown) => string) {
     const date = new Date(String(pool.sorteio));
     return (Number.isFinite(date.getTime()) ? civilDate.format(date) : 'Data a conferir') + ' · hora a confirmar';
   }
+  if (pool.horarioCalendario) return format(pool.sorteio) + ' · calendário';
   return format(pool.sorteio) + (pool.projetado ? ' · previsão' : '');
 }
 

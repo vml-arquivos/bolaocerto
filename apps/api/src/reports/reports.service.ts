@@ -2,7 +2,7 @@ import { financialReview } from './financial-review';
 import {creditAccess,publicSale} from '../access/credit-access';
 import { universalSearch } from './universal-search';
 import { operationalStages, auditTrail, integrity, responsible, transfers, type Flags } from './integrity';
-import { drawReview } from './draw-review';
+import { salesSchedule } from './sales-schedule';
 import { routineHealth } from '../common/routine-health';
 import { boletoReview } from '../payments/boleto-review';
 import { canManage } from '../admin/superadmin';
@@ -325,7 +325,7 @@ export class ReportsService {
         where: after ? { id: { gt: after } } : {},
         take: 100, orderBy: { id: 'asc' },
         select: {
-          id: true, status: true, registradoEm: true, comprovanteUrl: true, teste: true, arquivadoEm: true, cotasVendidas:true,totalCotas:true,cotasIlimitadas:true,premioTotal:true,
+          id: true, vendaFimEm:true, status: true, registradoEm: true, comprovanteUrl: true, teste: true, arquivadoEm: true, cotasVendidas:true,totalCotas:true,cotasIlimitadas:true,premioTotal:true,
           criadoPor:true, criador:{select:{id:true,papel:true,nome:true,email:true,desativadoEm:true}},
           concurso: { select: { modalidade: true, numeroConcurso: true, cutoffAt: true, dataSorteio: true, fonteSincronizacao: true, especial: true } },
         },
@@ -341,8 +341,8 @@ export class ReportsService {
       for (const p of batch) {
         const { jogosCadastrados, provas, comprovantesVisiveis, notasErro, semNota, vencidas, divergencias } = states.get(p.id)!;
         items.push({
-          ...flags.get(p.id), ...drawReview(p.concurso), id:p.id, status:p.status, modalidade:p.concurso.modalidade, concurso:p.concurso.numeroConcurso,
-          corte:p.concurso.cutoffAt, sorteio:p.concurso.dataSorteio, teste:p.teste, arquivado:Boolean(p.arquivadoEm),
+          ...flags.get(p.id), ...salesSchedule(p), id:p.id, status:p.status, modalidade:p.concurso.modalidade, concurso:p.concurso.numeroConcurso,
+          teste:p.teste, arquivado:Boolean(p.arquivadoEm),
           registrado:Boolean(p.registradoEm)||['registrado','apurado'].includes(p.status),
           comprovanteExterno:Boolean(p.comprovanteUrl), temVenda:sold.has(p.id),
           minha:p.criadoPor===actor.id,
@@ -380,10 +380,10 @@ export class ReportsService {
       const waiting = qty([StatusCota.reservada]);
       const unlimited = pool.cotasIlimitadas || pool.totalCotas === null;
       return {
-        ...(monitoring?{...flags.get(pool.id),...monitoring.get(pool.id),...drawReview(pool.concurso),corte:pool.concurso.cutoffAt,
+        ...(monitoring?{...flags.get(pool.id),...monitoring.get(pool.id),
           registrado:Boolean(pool.registradoEm)||['registrado','apurado'].includes(pool.status),
           comprovanteExterno:Boolean(pool.comprovanteUrl),teste:pool.teste,arquivado:Boolean(pool.arquivadoEm)}:{}),
-        codigoBolao: poolCode(pool.id), id: pool.id, status: pool.status, modalidade: pool.concurso.modalidade, concurso: pool.concurso.numeroConcurso, sorteio: pool.concurso.dataSorteio, grupo: pool.grupo.nome,
+        codigoBolao: poolCode(pool.id), id: pool.id, status: pool.status, modalidade: pool.concurso.modalidade, concurso: pool.concurso.numeroConcurso, ...salesSchedule(pool), grupo: pool.grupo.nome,
         valorCota: Number(pool.valorCota), totalCotas: pool.totalCotas, cotasIlimitadas: pool.cotasIlimitadas,
         cotasPagas: paid, cotasAguardando: waiting, cotasCanceladas: qty([StatusCota.cancelada, StatusCota.estornada]),
         cotasLivres: unlimited ? null : Math.max((pool.totalCotas ?? 0) - paid - waiting, 0),
@@ -510,7 +510,7 @@ export class ReportsService {
     const summary = {
       quantidadeJogosPrevista: (pool.precificacao as Record<string, unknown> | null)?.jogosPrevistos ?? null,
       dezenasPrevistas: (pool.precificacao as Record<string, unknown> | null)?.dezenasPrevistas ?? null,
-      codigoBolao: code, criadoEm: pool.criadoEm, corte: pool.concurso.cutoffAt,
+      codigoBolao: code, criadoEm: pool.criadoEm, ...salesSchedule(pool),
       inicio: pool.vendaInicioEm, fim: pool.vendaFimEm, registrado: registered, registradoEm: pool.registradoEm,
       enviadoEm: pool.lotericaEnviadoEm, vistoEm: pool.lotericaVistoEm,
       comprovantes: proofCount, comprovanteExterno: Boolean(pool.comprovanteUrl),
@@ -520,7 +520,6 @@ export class ReportsService {
       teste: pool.teste, arquivadoEm: pool.arquivadoEm, regras: pool.regrasVenda,
       modalidade: pool.concurso.modalidade,
       concurso: pool.concurso.numeroConcurso,
-      sorteio: pool.concurso.dataSorteio,
       grupo: pool.grupo.nome,
       status: pool.status,
       valorCota: Number(pool.valorCota),
@@ -543,8 +542,8 @@ export class ReportsService {
     const text = (value: string | number | null | Date): string => (value instanceof Date ? formatDateBr(value) : value === null ? '—' : String(value));
     const summaryRows: Row[] = [
       ['Código BL', code], ['ID do bolão', id], ['Registro', registered ? 'Confirmado' : 'Sem confirmação'],
-      ['Comprovantes anexados', proofCount], ['Limite do concurso', summary.corte ?? null],
-      ['Modalidade', summary.modalidade], ['Concurso', summary.concurso], ['Data do sorteio', formatDateBr(summary.sorteio)], ['Grupo', summary.grupo], ['Situação do bolão', summary.status],
+      ['Comprovantes anexados', proofCount], ['Limite de venda', summary.corte ?? null],
+      ['Modalidade', summary.modalidade], ['Concurso', summary.concurso], ['Data do sorteio', summary.sorteio ? formatDateBr(summary.sorteio) : '—'], ['Grupo', summary.grupo], ['Situação do bolão', summary.status],
       ['Valor da cota', brl(summary.valorCota)], ['Taxa de administração', `${summary.taxaAdministracaoPct}%`], ['Total de cotas', unlimited ? 'ilimitadas' : summary.totalCotas],
       ['Cotas pagas', summary.cotasPagas], ['Cotas aguardando pagamento', summary.cotasAguardando], ['Cotas livres', free === null ? 'ilimitadas' : free], ['% vendido', soldPct === null ? '—' : `${soldPct}%`],
       ['Participantes (pagos)', summary.participantesPagos], ['Receita bruta (paga)', brl(summary.receitaBruta)], ['Custo dos jogos', brl(summary.custoJogos)],
@@ -588,7 +587,7 @@ export class ReportsService {
       jogosEm:pool.jogos.map(j=>j.criadoEm),anexosEm:pool.anexos?.map(a=>a.criadoEm)??[],
       etapas:await operationalStages(this.prisma,admin,id),eventos:await auditTrail(this.prisma,admin,id,ids),
     };
-    return { timeline, resumo: { ...summary, ...drawReview(pool.concurso), cotasLivres: free, percentualVendido: soldPct }, liberacao: { ...gate, interessados: interested }, jogos: games, colunas: sheetColumns, linhas: rows };
+    return { timeline, resumo: { ...summary, cotasLivres: free, percentualVendido: soldPct }, liberacao: { ...gate, interessados: interested }, jogos: games, colunas: sheetColumns, linhas: rows.map((row,index)=>({...row,transferenciaIncompleta:missing.has(shares[index]!.id)})) };
   }
 
   /** Comissões por afiliado, com pendente/paga/cancelada. */

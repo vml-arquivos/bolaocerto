@@ -94,8 +94,18 @@ describe('LotteriesService.createFestival / updateFestival', () => {
     expect(db.rows[0]).toMatchObject({ status: 'aberto', especial: 'mega-da-virada' });
   });
 
+  afterEach(() => jest.useRealTimers());
+
+  it('recusa a abertura após o limite de venda, mesmo antes do sorteio', async () => {
+    jest.useFakeTimers({ now:new Date('2026-12-31T19:01:00-03:00') });
+    const { service } = svc();
+    await expect(service.createFestival({ especial:'mega-da-virada', dataSorteio:'2027-01-01' },'admin1'))
+      .rejects.toThrow('O prazo de venda deste sorteio já encerrou.');
+  });
+
   it('dá para abrir a Mega da Virada do ano seguinte (ex.: 31/12/2027) junto com a deste ano', async () => {
     const { service, db } = svc();
+    jest.useFakeTimers({ now:new Date('2026-12-31T18:59:00-03:00') });
     const thisYear = await service.createFestival({ especial: 'mega-da-virada', dataSorteio: '2027-01-01' }, 'admin1');
     const nextYear = await service.createFestival({ especial: 'mega-da-virada', dataSorteio: '2027-12-31' }, 'admin1');
     expect(nextYear).toMatchObject({ modalidade: 'megasena', nomeEspecial: 'Mega da Virada', numeroDefinido: false, numeroConcurso: -20271231 });

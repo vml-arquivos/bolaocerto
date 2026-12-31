@@ -1,4 +1,5 @@
 'use client';
+import {noteGroups,noteReason,reasons} from '../lib/note-review';
 import { SaleReview } from './sale-review';
 
 import {ReportReview} from './report-review';
@@ -554,9 +555,11 @@ export function InvoicesView({ notify }: { notify: (type: 'success' | 'error', t
   const [form, setForm] = useState<{ kind: 'emitir' | 'manual' | 'cancelar'; id: string } | null>(null);
   const [viewing, setViewing] = useState<Rec | null>(null);
   const [noteStatus, setNoteStatus] = useState('');
+  const [reason, setReason] = useState('');
+  const groups = noteGroups(data.notas ?? []);
   const [noteMonth, setNoteMonth] = useState('');
   // Notas organizadas por mês e, dentro do mês, por data (mais recentes primeiro).
-  const notesFiltered = (data.notas ?? []).filter((note: Rec) => (!noteStatus || note.status === noteStatus) && (!noteMonth || monthKey(note.criadoEm) === noteMonth)).slice().sort((a: Rec, b: Rec) => when(b.criadoEm) - when(a.criadoEm));
+  const notesFiltered = (data.notas ?? []).filter((note: Rec) => (!reason || (note.status === 'erro' && noteReason(note.erro) === reason)) && (!noteStatus || note.status === noteStatus) && (!noteMonth || monthKey(note.criadoEm) === noteMonth)).slice().sort((a: Rec, b: Rec) => when(b.criadoEm) - when(a.criadoEm));
   const notesPage = usePagedSearch<Rec>(notesFiltered, noteText, 25);
 
   const load = useCallback(async () => {
@@ -626,7 +629,22 @@ export function InvoicesView({ notify }: { notify: (type: 'success' | 'error', t
         <Kpi label="Fora da nota (jogos)" value={brl(settings.valorRegistroSemNota ?? 0)} hint="custo dos jogos não entra" tone="violet" />
       </div>
 
-      {!(data.semNota ?? []).length ? <p className="admin-note invoice-ok" role="status">{auto ? 'Tudo em dia: as notas saem sozinhas quando o pagamento é confirmado.' : 'Todos os pagamentos confirmados já têm nota.'}</p> : <Panel title={auto ? 'Aguardando emissão automática' : 'Pagamentos confirmados sem nota'}>
+      {(count('erro') > 0 || groups.length > 0 || reason) && <section className="admin-note is-error" aria-label="Revisão fiscal">
+        <strong>Notas para revisar</strong>
+        <div className="admin-row-actions" style={{flexWrap:'wrap',marginBlock:8}}>
+          {groups.map(([key,n]) => <button type="button" key={key} aria-pressed={reason===key}
+            className={'admin-button admin-button-small'+(reason===key?' admin-button-primary':'')}
+            onClick={()=>{setNoteStatus('erro');setReason(key);setNoteMonth('');notesPage.setQuery('');notesPage.setPage(1);}}>
+            {reasons[key][0]} · {n}
+          </button>)}
+          <button type="button" className="admin-button admin-button-small" onClick={()=>{
+            setReason('');setNoteMonth('');setNoteStatus('');notesPage.setQuery('');notesPage.setPage(1);
+          }}>Ver todas as notas</button>
+        </div>
+        {reason && <p role="status">{reasons[reason as keyof typeof reasons][1]}</p>}
+        {count('erro') > groups.reduce((sum,[,n])=>sum+n,0) && <small>A lista carregada cobre apenas parte dos erros.</small>}
+      </section>}
+      {!(data.semNota ?? []).length ? <p className="admin-note" role="status">{pending ? 'Há pagamentos sem nota. Atualize a lista.' : 'Nenhum pagamento sem nota vinculada.'}</p> : <Panel title={auto ? 'Aguardando emissão automática' : 'Pagamentos confirmados sem nota'}>
         <Table minWidth={1180}><thead><tr><th>Confirmado</th><th>Participante</th><th>Forma</th><th>Pago</th><th>Jogos (fora da nota)</th><th>Serviço (valor da nota)</th><th>ISS estimado</th><th>Endereço</th><th>Ações</th></tr></thead><tbody>{(data.semNota ?? []).map((row: Rec) => <tr key={row.pagamentoId}>
           <td className="td-date">{dateTime(row.confirmadoEm)}</td><td><strong>{row.participante}</strong><small>{row.email}</small></td><td>{label(row.metodo)}</td><td className="td-nowrap">{brl(row.valor)}</td><td className="td-nowrap">{brl(row.valorRegistro)}</td><td><strong>{brl(row.valorServico)}</strong></td><td className="td-nowrap">{settings.aliquotaIssPct ? brl(row.issEstimado) : '—'}</td>
           <td><span className={chip(row.enderecoCompleto || (focus && !addressRequired) ? 'confirmado' : 'pendente')}>{row.enderecoCompleto ? 'completo' : focus && !addressRequired ? 'opcional' : 'faltando'}</span></td>
@@ -649,7 +667,7 @@ export function InvoicesView({ notify }: { notify: (type: 'success' | 'error', t
           <div><span>Origem</span><strong>{label(viewing.origem)}</strong></div>
           {viewing.observacao && <div><span>Observação</span><strong>{viewing.observacao}</strong></div>}
         </div>
-        {viewing.erro && <NoteError text={viewing.erro} />}
+        {viewing.erro && <><NoteError text={viewing.erro} />{viewing.status==='erro' && <p>{reasons[noteReason(viewing.erro)][1]}</p>}</>}
         {focus && viewing.origem === 'focus' && viewing.referencia && <p className="admin-note">Referência desta nota na Focus: <code>{viewing.referencia}</code>. Quando a Focus recusa o formato antes de enviar ao fisco, a nota não chega a existir lá; o motivo é o texto acima, que veio da própria Focus.</p>}
         <div className="admin-row-actions" style={{ marginTop: 12 }}>
           {viewing.pdfUrl ? <a className="admin-button admin-button-primary" href={viewing.pdfUrl} target="_blank" rel="noreferrer">Abrir a nota (PDF)</a> : <span className="admin-note">{viewing.status === 'emitida' || viewing.status === 'aguardando' ? 'O PDF ainda não foi liberado. Isso leva alguns minutos depois da autorização do fisco; feche e clique em "Ver nota" de novo.' : 'Esta nota não tem PDF.'}</span>}
@@ -659,7 +677,7 @@ export function InvoicesView({ notify }: { notify: (type: 'success' | 'error', t
       </Panel>}
 
       <Panel title="Notas emitidas e em andamento">
-        <div className="doc-filters"><SearchBox value={notesPage.query} onChange={notesPage.setQuery} placeholder="Buscar por nome, e-mail ou número da nota" /><select className="admin-inline-select" value={noteStatus} onChange={(event) => { setNoteStatus(event.target.value); notesPage.setPage(1); }} aria-label="Situação"><option value="">Todas as situações</option><option value="emitida">Emitidas</option><option value="aguardando">Aguardando</option><option value="erro">Com erro</option><option value="cancelada">Canceladas</option></select><select className="admin-inline-select" value={noteMonth} onChange={(event) => { setNoteMonth(event.target.value); notesPage.setPage(1); }} aria-label="Mês"><option value="">Todos os meses</option>{lastMonths().map(([value, title]) => <option key={value} value={value}>{title}</option>)}</select><a className="admin-button admin-button-small admin-button-secondary" href="/admin?view=relatorios&aba=arquivos-notas">Baixar todas de um período (ZIP)</a></div>
+        <div className="doc-filters"><SearchBox value={notesPage.query} onChange={notesPage.setQuery} placeholder="Buscar por nome, e-mail ou número da nota" /><select className="admin-inline-select" value={noteStatus} onChange={(event) => { setNoteStatus(event.target.value); setReason(''); notesPage.setPage(1); }} aria-label="Situação"><option value="">Todas as situações</option><option value="emitida">Emitidas</option><option value="aguardando">Aguardando</option><option value="erro">Com erro</option><option value="cancelada">Canceladas</option></select><select className="admin-inline-select" value={noteMonth} onChange={(event) => { setNoteMonth(event.target.value); notesPage.setPage(1); }} aria-label="Mês"><option value="">Todos os meses</option>{lastMonths().map(([value, title]) => <option key={value} value={value}>{title}</option>)}</select><a className="admin-button admin-button-small admin-button-secondary" href="/admin?view=relatorios&aba=arquivos-notas">Baixar todas de um período (ZIP)</a></div>
         <Table minWidth={1040}><thead><tr><th>Solicitada</th><th>Tomador</th><th>Situação</th><th>Origem</th><th>Nº</th><th>Valor</th><th>Documento</th><th>Ações</th></tr></thead><tbody>{notesPage.visible.map((note: Rec, index: number) => <Fragment key={note.id}>{(index === 0 || monthKey(notesPage.visible[index - 1]?.criadoEm) !== monthKey(note.criadoEm)) && <tr className="report-group-row"><td colSpan={8}><strong>{monthTitle(note.criadoEm)}</strong></td></tr>}<tr>
           <td className="td-nowrap">{dateTime(note.criadoEm)}</td><td><strong>{note.participante}</strong><small>{note.email}</small></td>
           <td><span className={chip(note.status)}>{label(note.status)}</span>{note.erro ? <small>{splitNoteError(note.erro).resumo}{splitNoteError(note.erro).tecnico ? <details><summary>Texto técnico da Focus</summary>{splitNoteError(note.erro).tecnico}</details> : null}</small> : null}</td><td>{label(note.origem)}</td><td>{note.numero ?? '—'}</td><td className="td-nowrap">{brl(note.valor)}</td>

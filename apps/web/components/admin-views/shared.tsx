@@ -59,7 +59,7 @@ export function poolForAttachments(pool: RecordValue): RecordValue {
 export function dateTime(value: unknown) {
   if (!value) return '—';
   const date = new Date(String(value));
-  return Number.isNaN(date.getTime()) ? '—' : date.toLocaleString('pt-BR', { dateStyle: 'short', timeStyle: 'short' });
+  return Number.isNaN(date.getTime()) ? '—' : date.toLocaleString('pt-BR', { dateStyle: 'short', timeStyle: 'short', timeZone: 'America/Sao_Paulo' });
 }
 
 export function dateOnly(value: unknown) {
@@ -109,5 +109,5 @@ export function Empty({ title, description }: { title: string; description?: str
 }
 
 export function Table({ children, minWidth = 720 }: { children: ReactNode; minWidth?: number }) {
-  return <div className="admin-table-scroll"><table className="admin-table" style={{ minWidth }}>{children}</table></div>;
+  return <div className="admin-table-scroll" tabIndex={0}><table className="admin-table" style={{ minWidth }}>{children}</table></div>;
 }

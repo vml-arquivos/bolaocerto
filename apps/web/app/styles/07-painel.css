@@ -59,8 +59,9 @@
 .admin-table td.td-actions .admin-row-actions { justify-content: flex-end; flex-wrap: nowrap; }
 .admin-table td strong + small, .admin-table td small + small { margin-top: 2px; }
 @media (min-width: 761px) {
-  /* A tabela sempre se ajusta ao painel: nada de barra de rolagem lateral. */
-  .admin-table-scroll { overflow-x: visible; }
+  /* Colunas largas permanecem acessíveis sem deslocar a página. */
+  .admin-table-scroll { max-width:100%; min-width:0; overflow-x:auto; overscroll-behavior-x:contain; }
+  .admin-table-scroll:focus-visible { outline:2px solid #3175d7; outline-offset:2px; }
   .admin-table { min-width: 0 !important; table-layout: auto; }
   .admin-table th { white-space: normal; }
 }

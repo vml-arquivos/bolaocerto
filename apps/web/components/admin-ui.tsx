@@ -54,7 +54,7 @@ export function Kpi({ label: title, value, hint, tone = 'blue' }: { label: strin
 }
 
 export function Table({ children, minWidth = 900 }: { children: ReactNode; minWidth?: number }) {
-  return <div className="admin-table-scroll"><table className="admin-table" style={{ minWidth }}>{children}</table></div>;
+  return <div className="admin-table-scroll" tabIndex={0}><table className="admin-table" style={{ minWidth }}>{children}</table></div>;
 }
 
 export function Empty({ text, hint }: { text: string; hint?: string }) {

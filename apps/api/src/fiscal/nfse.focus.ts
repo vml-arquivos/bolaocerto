@@ -58,6 +58,13 @@ export function brazilStamp(date: Date): { dataEmissao: string; competencia: str
   return { dataEmissao: `${iso.slice(0, 19)}-0300`, competencia: iso.slice(0, 10) };
 }
 
+// Margem para o processamento da DPS nacional (E0008). Nunca atravessa
+// a meia-noite de Brasília nem muda a competência do pedido.
+export function focusSubmissionTime(now: Date): Date {
+  const midnight = Date.parse(brazilStamp(now).competencia + 'T00:00:00-03:00');
+  return new Date(Math.max(midnight, now.getTime() - 10_000));
+}
+
 export function mapFocusStatus(status?: string | null): FocusStatus {
   switch (status) {
     case 'autorizado': return 'emitida';
@@ -184,7 +191,7 @@ export class FocusNfseClient {
 
   async emit(ref: string, input: FocusEmitInput): Promise<FocusInfo> {
     if (!REF.test(ref)) throw new BadRequestException('Referência de NFS-e inválida.');
-    const response = await this.http('POST', `/v2/nfsen?ref=${encodeURIComponent(ref)}`, buildFocusBody(input));
+    const response = await this.http('POST', `/v2/nfsen?ref=${encodeURIComponent(ref)}`, buildFocusBody({ ...input, agora: focusSubmissionTime(input.agora ?? new Date()) }));
     if (response.status < 200 || response.status >= 300) this.fail('emitir a NFS-e', response.status, response.body);
     return this.parse(json(response.body));
   }
