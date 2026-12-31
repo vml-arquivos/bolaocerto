@@ -52,6 +52,12 @@ describe('Inicialização completa da API (AppModule)', () => {
     await request(app.getHttpServer()).get('/api/v1/cotas/minhas').expect(401);
   });
 
+  it('exige autenticação para a auditoria financeira', async () => {
+    await request(app.getHttpServer())
+      .get('/api/v1/admin/pendencias/auditoria-financeira?periodo=30d')
+      .expect(401);
+  });
+
   it('protege as rotas de NFS-e, endereço do participante e os relatórios novos (401 sem login)', async () => {
     for (const path of ['/api/v1/admin/nfse/configuracao', '/api/v1/admin/nfse/diagnostico', '/api/v1/admin/notas-fiscais', '/api/v1/admin/relatorios/pagamentos', '/api/v1/admin/relatorios/notas-fiscais?formato=xlsx', '/api/v1/usuarios/me/endereco', '/api/v1/admin/concursos/diagnostico']) {
       await request(app.getHttpServer()).get(path).expect(401);

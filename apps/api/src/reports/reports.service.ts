@@ -1,3 +1,4 @@
+import { financialReview } from './financial-review';
 import {creditAccess,publicSale} from '../access/credit-access';
 import { universalSearch } from './universal-search';
 import { operationalStages, auditTrail, integrity, responsible, transfers, type Flags } from './integrity';
@@ -311,6 +312,7 @@ export class ReportsService {
   }
 
   /** Controle de cotas por bolão: vendidas, pagas, aguardando, livres, participantes e receita. */
+  financialReview(actor:AuthUser,period:unknown,after?:string,until?:string){return financialReview(this.prisma,actor,period,after,until);}
   search360(actor:AuthUser,term:unknown,page?:unknown){return universalSearch(this.prisma,actor,term,page)}
 
   async pending(actor: AuthUser) {

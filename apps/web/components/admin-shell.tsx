@@ -1,4 +1,5 @@
 'use client';
+import { AdminShortcuts } from './admin-shortcuts';
 import { UniversalSearch } from './universal-search';
 
 import { PendingView } from './pending-view';
@@ -85,6 +86,12 @@ export function AdminShell({ children, testMode = false }: { children: ReactNode
   const visibleTop = topItems.filter(([key]) => target(key));
   const visibleGroups = groups.map((group) => ({ ...group, items: group.items.filter(([key]) => target(key)) })).filter((group) => group.items.length);
   const visibleHubItems = hubItems.filter(([key]) => target(key));
+  const shortcuts = Object.entries(titles).flatMap(([key,label]) => {
+    const hub = hubOf(key);
+    return hub ? hub.tabs.map(([view,title]) => ({
+      key:view, label:view===key ? label : hub.label+' · '+title,
+    })) : [{key,label}];
+  }).filter(item => canOpen(item.key));
   const [site,setSite]=useState('/');
   useEffect(()=>{if(window.location.hostname==='admin.bolaolivre.com')setSite('https://bolaolivre.com/');},[]);
   const [open, setOpen] = useState(false);
@@ -217,7 +224,7 @@ export function AdminShell({ children, testMode = false }: { children: ReactNode
             <button type="button" className="admin-topbar-logout" onClick={() => void logout()}>Sair</button>
           </div>
         </header>
-        <main className="admin-main" id="admin-main-content"><ViewAsBanner />{canOpen('pendencias')&&<UniversalSearch key={current} full={canOpen('auditoria')} canSheet={canOpen('controle')&&['relatorios','financeiro','notas-fiscais','comissoes'].some(k=>canOpen(k))}/>}{current!=='pendencias'&&canOpen('pendencias')&&<PendingView compact assistant={current==='visao-geral'}/>}<PushPrompt audience="equipe" />{children}</main>
+        <main className="admin-main" id="admin-main-content"><ViewAsBanner /><AdminShortcuts pathname={pathname} items={shortcuts}>{canOpen('pendencias')&&<UniversalSearch key={current} full={canOpen('auditoria')} canSheet={canOpen('controle')&&['relatorios','financeiro','notas-fiscais','comissoes'].some(k=>canOpen(k))}/>}</AdminShortcuts>{current!=='pendencias'&&canOpen('pendencias')&&<PendingView compact assistant={current==='visao-geral'}/>}<PushPrompt audience="equipe" />{children}</main>
       </section>
     </div>
   );

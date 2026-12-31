@@ -1,0 +1,40 @@
+.wrapper {
+  --paper:#fff; --ink:#15355a; --edge:#cfdcea; --blue:#174eb6; --tint:#ecf3ff;
+  margin:10px 0; min-width:0; color:var(--ink);
+}
+:global([data-theme="dark"]) .wrapper {
+  --paper:#11213b; --ink:#edf4ff; --edge:#395272; --blue:#a6cbff; --tint:#203b60;
+}
+.row,.pins,.heading,.entry {display:flex;gap:8px;align-items:center}
+.row,.pins {flex-wrap:wrap}
+.row {align-items:flex-start}
+.row>details {flex:1 1 140px;margin:0;padding:9px 12px;border-radius:12px;background:var(--paper);color:var(--ink);border-color:var(--edge)}
+.row>details[open] {flex-basis:100%}
+.row>details>summary {font-size:.92rem;line-height:24px}
+.row>details p {color:var(--ink)}
+.wrapper button.trigger,.pins a,.dialog button {
+  cursor:pointer;font:inherit;font-size:.9rem;font-weight:650;color:var(--blue);
+  border-radius:12px;background:var(--paper);border:1px solid var(--edge);padding:8px 12px;
+  min-height:44px;box-sizing:border-box;
+}
+.wrapper button.trigger,.pins a:hover,.dialog button:hover,.entry:hover {background:var(--tint)}
+.pins {margin-top:6px}
+.pins a {display:flex;align-items:center;text-decoration:none}
+.dialog {
+  margin:auto;border:1px solid var(--edge);border-radius:18px;padding:0;
+  width:min(510px,94vw);max-height:92dvh;color:var(--ink);background:var(--paper);box-shadow:0 22px 70px #07173140;
+}
+.dialog::backdrop {background:#051a39a8}
+.body {display:flex;flex-direction:column;gap:10px;padding:16px;max-height:min(660px,90dvh);box-sizing:border-box}
+.heading,.entry {justify-content:space-between}
+.heading strong {font-size:1.15rem}
+.dialog input {background:var(--paper);color:var(--ink);padding:10px 12px;border:1px solid var(--edge);border-radius:10px;font:inherit;font-size:16px;width:100%}
+.dialog input::placeholder {color:inherit;opacity:.75}
+.list {overflow:auto;overscroll-behavior:contain;min-height:52px}
+.entry {border-top:1px solid var(--edge);padding:3px}
+.entry a {flex:1;padding:12px 6px;color:inherit;text-decoration:none;font-weight:600;overflow-wrap:anywhere}
+.entry button {border:none;font-size:20px;min-width:44px}
+.entry button[aria-pressed=true] {background:var(--tint)}
+.entry button:disabled {opacity:.45;cursor:default}
+.wrapper :focus-visible {outline:2px solid var(--blue);outline-offset:1px}
+@media print {.wrapper {display:none}}

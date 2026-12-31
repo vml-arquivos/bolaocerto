@@ -1,6 +1,7 @@
 'use client';
 
-import { useCanOpen } from '../staff-gate';
+import { FinancialReview } from './financial-review';
+import { useIsSuperAdmin, useCanOpen } from '../staff-gate';
 import { LiveSales } from '../live-sales';
 import Link from 'next/link';
 import { useEffect, useState } from 'react';
@@ -12,6 +13,7 @@ type NfseConfig = { modo?: string; pagamentosSemNota?: number; valorServicoSemNo
 /** Painel único do dinheiro: quanto entrou, o que é serviço (base da nota), o que é custo dos jogos e o que falta pagar. */
 export function FinanceView() {
   const canOpen=useCanOpen();
+  const owner=useIsSuperAdmin();
   const [period, setPeriod] = useState('30d');
   const [kpis, setKpis] = useState<Kpis | null>(null);
   const [nfse, setNfse] = useState<NfseConfig | null>(null);
@@ -36,6 +38,7 @@ export function FinanceView() {
       {canOpen('carteira')&&<Link className="admin-button" href="/admin?view=carteira">{canOpen('ver-recebiveis')?'Carteiras e vendas a prazo':'Carteiras'}</Link>}
       {canOpen('relatorios')&&<Link className="admin-button" href="/admin?view=relatorios">Recibos, relatórios e PDFs</Link>}
     </nav>
+    {owner && <FinancialReview key={'review-'+period} period={period}/>}
     <LiveSales key={period} period={period}/>
     {error && <div className="form-message form-error" role="alert">{error}</div>}
     {kpis && <>

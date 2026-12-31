@@ -91,14 +91,17 @@ export function UniversalSearch({ full, canSheet }: { full: boolean; canSheet: b
     >
       <summary>
         {full
-          ? 'Busca universal · Pessoas, vendas e bolões'
-          : 'Localizar bolão · Código, modalidade ou concurso'}
+          ? 'Busca universal'
+          : 'Localizar bolão'}
       </summary>
       <p>
         {full
-          ? 'Busque por nome, telefone, CPF, e-mail, afiliado, lotérica, código BL, concurso, cota, recibo, ID de pagamento, transação Pix, arquivo ou evento. Até 12 por categoria e página.'
-          : 'Consulta operacional sem dados pessoais. Até 40 por página.'}
+          ? 'Pessoas, bolões, cotas, pagamentos e documentos. Até 12 por categoria e página.'
+          : 'Código BL, modalidade ou concurso. Até 40 por página, sem dados pessoais.'}
       </p>
+      {full && <details><summary>O que posso buscar?</summary>
+        <p>Nome, telefone, CPF, e-mail, afiliado, lotérica, código BL, concurso, cota, recibo, ID de pagamento, transação Pix, arquivo ou evento.</p>
+      </details>}
       <form
         className={styles.row}
         onSubmit={(e) => {

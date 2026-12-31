@@ -1,5 +1,5 @@
 import { advise } from './desk-advisor';
-import { Body, Post, Controller, Get, Header, UseGuards } from '@nestjs/common';
+import { Query, Body, Post, Controller, Get, Header, UseGuards } from '@nestjs/common';
 import { SuperAdminGuard } from '../auth/superadmin.guard';
 import { AuthUser } from '../auth/auth.utils';
 import { CurrentUser, Roles } from '../auth/auth.decorators';
@@ -13,6 +13,14 @@ import { ReportsService } from './reports.service';
 @Roles('admin', 'operacao')
 export class PendingController {
   constructor(private readonly reports: ReportsService) {}
+
+  @Get('auditoria-financeira')
+  @UseGuards(SuperAdminGuard)
+  @Header('Cache-Control', 'private, no-store')
+  review(@CurrentUser() actor:AuthUser,@Query('periodo') period:string,
+    @Query('apos') after?:string,@Query('ate') until?:string) {
+    return this.reports.financialReview(actor,period,after,until);
+  }
 
   @Post('orientar')
   @UseGuards(SuperAdminGuard)
