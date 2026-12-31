@@ -1,3 +1,6 @@
+import { buyerName, collectCredit, creditMovement } from './credit-sale';
+import { PaymentsService } from '../payments/payments.service';
+import { Optional } from '@nestjs/common';
 import { Transform } from 'class-transformer';
 const strictFlag = () => Transform(({obj,key})=>obj[key],{toClassOnly:true});
 import { checkPurchase } from '../shares/credit';
@@ -27,6 +30,7 @@ class ActionDto {
   @IsBoolean() @strictFlag() @Equals(true) confirmado!: boolean;
 }
 export class GrantDto extends ActionDto {
+  @IsOptional() @IsString() @Length(3,150) titular?:string;
   @IsUUID() bolaoId!: string;
   @IsInt() @Min(1) @Max(1000) quantidade!: number;
   @IsString() @Length(64,64) termoMandatoHash!: string;
@@ -45,6 +49,16 @@ export class SettlementDto extends ActionDto {
   @IsInt() @Min(1) valorCentavos!:number;
   @IsIn(['pix','dinheiro','transferencia']) forma!:string;
 }
+export class ManageCreditDto extends ActionDto {
+  @IsUUID() cotaId!:string;
+  @IsInt() @Min(1) valorCentavos!:number;
+  @IsIn(['editar','cancelar','excluir','boleto','estornar','baixar_boleto']) acao!:string;
+  @IsString() titularAtual!:string;
+  @IsString() vencimentoAtual!:string;
+  @IsOptional() @IsString() titular?:string;
+  @IsOptional() @IsString() vencimento?:string;
+  @IsOptional() @strictFlag() @Equals(true) devolvido?:boolean;
+}
 export class WalletAdjustDto extends ActionDto {
   @IsInt() @Min(-1_000_000) @Max(1_000_000) valorCentavos!: number;
   @IsInt() saldoAnterior!: number;
@@ -54,12 +68,12 @@ export class LedgerFilter {
   @IsOptional() @IsUUID() cursor?: string;
   @IsOptional() @IsUUID() bolaoId?: string;
   @IsOptional() @IsEmail() email?: string;
-  @IsOptional() @IsIn(['cortesia','credito','debito','prazo','quitacao','pendente']) tipo?: string;
+  @IsOptional() @IsIn(['cortesia','credito','debito','prazo','quitacao','pendente','quitadas','editar','cancelar','excluir','estornar','boleto']) tipo?: string;
 }
 const ENTITY = 'gestao_privada';
 const personFields = { id:true, email:true, nome:true, papel:true, desativadoEm:true } as const;
 const occupied = ['paga','registrada','apurada','premiada','reservada'] as const;
-export const privateWalletKinds = [WALLET_KINDS.adminCredit,WALLET_KINDS.adminDebit,WALLET_KINDS.refundCredit];
+export const privateWalletKinds:string[] = ['compra_prazo','quitacao_prazo','estorno_prazo',WALLET_KINDS.adminCredit,WALLET_KINDS.adminDebit,WALLET_KINDS.refundCredit];
 
 export function requireOwner(actor: AuthUser) {
   if (!actor || actor.verComoPor || actor.espelho || !isSuperAdmin(actor))
@@ -68,7 +82,7 @@ export function requireOwner(actor: AuthUser) {
 
 @Injectable()
 export class OwnerOperations {
-  constructor(private readonly db: PrismaService, private readonly responsible: ResponsiblePlayService) {}
+  constructor(private readonly db: PrismaService, private readonly responsible: ResponsiblePlayService,@Optional() private readonly payments?:PaymentsService) {}
 
   async owner(actor: AuthUser) {
     requireOwner(actor);
@@ -150,8 +164,13 @@ export class OwnerOperations {
     await this.responsible.assertCanBuy(dto.usuarioId,dto.bolaoId,qty);
     return this.db.$transaction(async tx=>{
       await tx.$queryRaw`SELECT id FROM boloes WHERE id = ${dto.bolaoId}::uuid FOR UPDATE`;
+      if(credit)await lockWallet(tx,dto.usuarioId.toLowerCase());
       const {person,base}=await this.begin(tx,actor,dto);
       await checkPurchase(tx,person.id);
+      const name=buyerName(dto.titular??person.nome);
+      if(name!==person.nome.trim().replace(/\s+/g,' ') && !/^(administrador|admin|superadmin|super admin|bolão livre|sistema|sem nome|cotista|cliente)( |$)/i.test(person.nome.trim()) && person.nome.trim())
+        throw new ConflictException('O nome mudou. Atualize o cadastro ou consulte a conta novamente.');
+      base.nome=name;
       if (!person.dataNascimento || !isValidCpf(person.cpf) || person.statusKyc==='reprovado')
         throw new ConflictException('Confira o CPF, a data de nascimento e a situação do cadastro.');
       assertAdult(person.dataNascimento);
@@ -192,15 +211,16 @@ export class OwnerOperations {
       const terms=credit && due ? {vencimento:due.toISOString(),tetoCentavos:credit.tetoCentavos,aceitePrazo:true,dividaCentavos:cents} : {};
       // O ciclo de apuração usa "paga" para participações efetivas. A origem e o valor
       // distinguem a cortesia. Não existe recebimento, comissão nem lançamento bancário.
-      const share=await tx.cota.create({data:{bolaoId:pool.id,compradorId:person.id,titularNome:person.nome,
-        titularCpf:person.cpf,quantidade:qty,status:'paga',origemVenda:credit?'a_prazo':'cortesia',valorPago:new Prisma.Decimal(0),
+      const share=await tx.cota.create({data:{bolaoId:pool.id,compradorId:person.id,titularNome:name,
+        titularCpf:person.cpf,quantidade:qty,status:'paga',origemVenda:credit?'a_prazo':'cortesia',valorPago:new Prisma.Decimal(credit?amounts.gross:0),
         mandato:{create:{usuarioId:person.id,textoHash:doc.hash,textoSnapshot:doc.texto,versao:doc.versao,
-          pedidoSnapshot:{...terms,origemAceite:person.id===actor.id?'proprio_titular':'ateste_do_operador',bolaoId:pool.id,
+          pedidoSnapshot:{titular:name,...terms,origemAceite:person.id===actor.id?'proprio_titular':'ateste_do_operador',bolaoId:pool.id,
             concursoId:pool.concursoId,quantidade:qty,valorPago:0,valorCota:dto.valorCota},
           ipAceite:'admin-manual',userAgent:'painel-administrativo'}}}});
       const payment=credit ? await tx.pagamento.create({data:{cotaId:share.id,metodo:'manual',origem:'a_prazo',
-        pspProvedor:'manual',status:'pendente',valorBruto:amounts.gross,valorTaxaAdmin:amounts.adminFee,
+        pspProvedor:'manual',status:'confirmado',formaBaixa:'credito_bl',confirmadoEm:new Date(),valorBruto:amounts.gross,valorTaxaAdmin:amounts.adminFee,
         valorCustoBilhete:amounts.cost,vencimentoEm:due}}) : null;
+      if(payment) await creditMovement(tx,payment.id,person.id,share.id,cents,'compra_prazo',actor.id);
       if(payment) await tx.notificacao.create({data:{usuarioId:person.id,canal:'push',tipo:'cota.prazo',
         payload:{titulo:'Cota a prazo',mensagem:'Confira o vencimento em Minhas cotas. Novas compras dependem da quitação.',link:'/minha-conta'}}});
       await tx.bolao.update({where:{id:pool.id},data:{cotasVendidas:{increment:qty}}});
@@ -209,44 +229,101 @@ export class OwnerOperations {
         quantidade:qty,modalidade:pool.concurso.modalidade,concurso:dto.concurso,limite:dto.limite,valorCota:dto.valorCota,
         ...terms,pagamentoId:payment?.id??null,valorCentavos:credit?cents:0,ocupadasAntes:pool.cotasVendidas,ocupadasDepois:pool.cotasVendidas+qty,
         totalCotas:pool.totalCotas,versaoTermo:doc.versao,hashTermo:doc.hash,aceiteProprio:person.id===actor.id}}});
-      return {operacaoId:dto.operacaoId,cotaId:share.id,quantidade:qty,cliente:person.nome};
+      return {operacaoId:dto.operacaoId,cotaId:share.id,quantidade:qty,cliente:name};
     });
   }
 
   async settle(actor:AuthUser,dto:SettlementDto) {
     await this.owner(actor);
     return this.db.$transaction(async tx=>{
+      await lockWallet(tx,dto.usuarioId.toLowerCase());
       const {person,base}=await this.begin(tx,actor,dto);
       const share=await tx.cota.findUnique({where:{id:dto.cotaId},include:{pagamento:true}});
       const p=share?.pagamento;
       if(!share || share.compradorId!==person.id || share.origemVenda!=='a_prazo' ||
         !['paga','registrada','apurada','premiada'].includes(share.status) ||
-        !p || p.origem!=='a_prazo' || p.status!=='pendente' || dto.valorCentavos<=0 ||
+        !p || p.origem!=='a_prazo' || p.status!=='confirmado' || dto.valorCentavos<=0 ||
         !p.valorBruto.times(100).equals(dto.valorCentavos)) throw new ConflictException('Pendência alterada ou já quitada.');
-      const changed=await tx.pagamento.updateMany({where:{id:p.id,status:'pendente'},data:{
-        status:'confirmado',confirmadoEm:new Date(),baixaPor:actor.id,formaBaixa:dto.forma}});
-      if(changed.count!==1) throw new ConflictException('Pagamento alterado.');
-      const updated=await tx.cota.updateMany({where:{id:share.id,origemVenda:'a_prazo',status:share.status},
-        data:{origemVenda:'prazo_quitado',valorPago:p.valorBruto}});
-      if(updated.count!==1) throw new ConflictException('Cota alterada.');
+      await collectCredit(tx,p.id,person.id,dto.valorCentavos,dto.forma,actor.id);
+      base.nome=share.titularNome;
       await tx.auditoriaEvento.create({data:{id:dto.operacaoId,entidade:ENTITY,entidadeId:share.bolaoId,
         evento:'privado.quitacao',atorId:actor.id,payloadDepois:{...base,bolaoId:share.bolaoId,cotaId:share.id,
         pagamentoId:p.id,valorCentavos:dto.valorCentavos,forma:dto.forma}}});
-      await tx.notificacao.create({data:{usuarioId:person.id,canal:'push',tipo:'cota.quitacao',
-        payload:{titulo:'Pagamento registrado',mensagem:'Compra a prazo quitada. Novas compras liberadas.',link:'/minha-conta'}}});
       return {operacaoId:dto.operacaoId,pagamentoId:p.id};
     });
   }
 
+  async manage(actor:AuthUser,dto:ManageCreditDto) {
+    await this.owner(actor);
+    const result=await this.db.$transaction(async tx=>{
+      const ref=await tx.cota.findUniqueOrThrow({where:{id:dto.cotaId},select:{bolaoId:true}});
+      await tx.$queryRaw`SELECT id FROM boloes WHERE id=${ref.bolaoId}::uuid FOR UPDATE`;
+      await lockWallet(tx,dto.usuarioId.toLowerCase());
+      const {person,base}=await this.begin(tx,actor,dto);
+      const share=await tx.cota.findUniqueOrThrow({where:{id:dto.cotaId},include:{
+        pagamento:{include:{notaFiscal:true}},bolao:{include:{concurso:{include:{resultado:true}}}}}});
+      const p=share.pagamento, b=share.bolao, paid=share.origemVenda==='prazo_quitado';
+      if(share.compradorId!==person.id || share.bolaoId!==ref.bolaoId || share.titularCpf!==person.cpf ||
+        !p || p.origem!=='a_prazo'||p.status!=='confirmado'||(!paid&&share.origemVenda!=='a_prazo') ||
+        !p.valorBruto.times(100).equals(dto.valorCentavos)||!p.vencimentoEm||
+        p.vencimentoEm.toISOString()!==dto.vencimentoAtual || share.titularNome!==dto.titularAtual)
+        throw new ConflictException('Venda alterada. Atualize a lista.');
+      if(paid && dto.acao!=='estornar') throw new ConflictException('Venda já liquidada.');
+      if(!paid && dto.acao!=='baixar_boleto' && p.pspProvedor!=='manual' && !(p.pspProvedor==='emitindo' && dto.acao==='boleto'))
+        throw new ConflictException('Boleto vinculado. Confira a liquidação antes de alterar.');
+      const cents=dto.valorCentavos;
+      let name=share.titularNome, due=p.vencimentoEm;
+      if(dto.acao==='editar'){
+        name=buyerName(dto.titular??'');
+        if(p.notaFiscal || share.status!=='paga'||b.registradoEm||b.concurso.resultado||b.lotericaEnviadoEm||share.comprovanteIndividualUrl)
+          throw new ConflictException('Cota já documentada. Não altere a titularidade.');
+        if(dto.vencimento){
+          due=new Date(dto.vencimento+'T23:59:59.999-03:00');
+          if(!Number.isFinite(+due)||+due<=Date.now()||new Date(+due-10800000).toISOString().slice(0,10)!==dto.vencimento)
+            throw new ConflictException('Vencimento inválido.');
+        }
+        await tx.cota.update({where:{id:share.id},data:{titularNome:name}});
+        await tx.pagamento.update({where:{id:p.id},data:{vencimentoEm:due}});
+      }else if(dto.acao==='baixar_boleto'){
+        if(!this.payments?.creditProvider()||p.pspProvedor!=='cora'||!p.pspTransactionId)
+          throw new ConflictException('Não há boleto ativo para cancelar.');
+      }else if(dto.acao==='boleto'){
+        if(p.observacao==='boleto_cancelado')throw new ConflictException('Boleto já cancelado. Utilize a baixa manual.');
+        buyerName(name);
+        if(!this.payments?.creditProvider()||+due<=Date.now())throw new ConflictException('Confira a Cora e o vencimento.');
+        await tx.pagamento.update({where:{id:p.id},data:{pspProvedor:'emitindo'}});
+      }else{
+        if(paid!== (dto.acao==='estornar') || (paid && !dto.devolvido))
+          throw new ConflictException('Confirme a devolução integral já realizada.');
+        if(share.status!=='paga'||b.status!=='aberto'||!insideSale(b)||b.concurso.resultado||b.registradoEm||
+          b.lotericaEnviadoEm||b.codigoBilhete||b.comprovanteUrl||share.comprovanteIndividualUrl||(p.notaFiscal&&!["cancelada","erro"].includes(p.notaFiscal.status))||b.cotasVendidas<share.quantidade)
+          throw new ConflictException('Estorno indisponível após o prazo, registro, envio, emissão fiscal ou divergência de estoque.');
+        if(!paid)await creditMovement(tx,p.id,person.id,share.id,cents,'estorno_prazo',actor.id);
+        await tx.pagamento.update({where:{id:p.id},data:{status:'estornado'}});
+        await tx.cota.update({where:{id:share.id},data:{origemVenda:dto.acao==='excluir'?'prazo_excluido':'prazo_estornado',
+          status:paid?'estornada':'cancelada',valorPago:0}});
+        await tx.bolao.update({where:{id:b.id},data:{cotasVendidas:{decrement:share.quantidade}}});
+      }
+      await tx.auditoriaEvento.create({data:{id:dto.operacaoId,entidade:ENTITY,entidadeId:b.id,evento:'privado.'+dto.acao,
+        atorId:actor.id,payloadDepois:{...base,nome:name,nomeAnterior:share.titularNome,vencimentoAntes:dto.vencimentoAtual,
+        vencimento:due.toISOString(),cotaId:share.id,pagamentoId:p.id,bolaoId:b.id,valorCentavos:cents,
+        quantidade:share.quantidade,devolvido:!!dto.devolvido}}});
+      return {id:p.id,operacaoId:dto.operacaoId};
+    });
+    if(dto.acao==='baixar_boleto')await this.payments!.cancelCreditBill(result.id);
+    if(dto.acao==='boleto')await this.payments!.issueCreditBill(result.id);
+    return result;
+  }
+
   async ledger(actor:AuthUser,filter:LedgerFilter) {
     await this.owner(actor);
-    if(filter.tipo==='pendente'){
-      const rows=await this.db.pagamento.findMany({where:{origem:'a_prazo',status:'pendente',cota:{
-        origemVenda:'a_prazo',bolaoId:filter.bolaoId,comprador:filter.email?{email:filter.email.toLowerCase()}:undefined}},
+    if(filter.tipo==='pendente'||filter.tipo==='quitadas'){
+      const rows=await this.db.pagamento.findMany({where:{origem:'a_prazo',status:'confirmado',cota:{
+        origemVenda:filter.tipo==='quitadas'?'prazo_quitado':'a_prazo',bolaoId:filter.bolaoId,comprador:filter.email?{email:filter.email.toLowerCase()}:undefined}},
         include:{cota:{include:{comprador:{select:personFields},bolao:{select:{concurso:true}}}}},
         orderBy:[{vencimentoEm:'asc'},{id:'asc'}],take:51,...(filter.cursor?{cursor:{id:filter.cursor},skip:1}:{})});
       return {items:rows.slice(0,50).map(p=>({id:p.id,criadoEm:p.criadoEm,evento:'pendente',payloadDepois:{
-        nome:p.cota.comprador.nome,email:p.cota.comprador.email,usuarioId:p.cota.compradorId,bolaoId:p.cota.bolaoId,
+        nome:p.cota.titularNome,quitada:filter.tipo==='quitadas',cancelado:p.observacao==='boleto_cancelado',boleto:p.boletoUrl,linha:p.linhaDigitavel,provedor:p.pspProvedor,email:p.cota.comprador.email,usuarioId:p.cota.compradorId,bolaoId:p.cota.bolaoId,
         cotaId:p.cotaId,quantidade:p.cota.quantidade,concurso:p.cota.bolao.concurso.numeroConcurso,
         modalidade:p.cota.bolao.concurso.modalidade,vencimento:p.vencimentoEm,valorCentavos:p.valorBruto.times(100).toNumber()
       }})),cursor:rows.length>50?rows[49]!.id:null};

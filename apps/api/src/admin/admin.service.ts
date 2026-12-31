@@ -1,3 +1,4 @@
+import { liveSales } from './live-sales';
 import { boletoReview } from '../payments/boleto-review';
 import { HistoryQueryDto } from './admin.dto';
 import { readHistory, readPanel, requireOwner } from './history';
@@ -74,16 +75,18 @@ export class AdminService {
     const now = new Date();
     if (query?.periodo === 'custom' && query.de) return new Date(query.de);
     if (query?.periodo === 'hoje') {
-      const start = new Date(now);
-      start.setHours(0, 0, 0, 0);
-      return start;
+      return new Date(new Date(now.getTime()-10800000).toISOString().slice(0,10)+'T00:00:00-03:00');
     }
-    if (query?.periodo === 'mes') return new Date(now.getFullYear(), now.getMonth(), 1);
+    if (query?.periodo === 'mes') return new Date(new Date(now.getTime()-10800000).toISOString().slice(0,7)+'-01T00:00:00-03:00');
     const days = query?.periodo === '7d' ? 7 : 30;
     return new Date(now.getTime() - days * 24 * 60 * 60 * 1000);
   }
 
   /** Gráficos e infográficos do Resumo: vendas por dia, modalidade, origem, bolões que mais venderam, funil, horários e clientes. */
+  async live(query:DashboardQueryDto){
+    return liveSales(this.prisma,this.periodStart(query),new Date());
+  }
+
   async dashboardInsights(query: DashboardQueryDto = {}) {
     const start = this.periodStart(query);
     const end = query.periodo === 'custom' && query.ate ? new Date(query.ate) : new Date();
@@ -154,7 +157,7 @@ export class AdminService {
       }),
       this.prisma.pagamento.findMany({
         where: { status: StatusPagamento.confirmado, confirmadoEm: { gte: start, lte: end } },
-        select: { confirmadoEm: true, valorBruto: true },
+        select: { confirmadoEm: true, valorBruto: true, cota:{select:{origemVenda:true}} },
         orderBy: { confirmadoEm: 'asc' },
       }),
     ]);
@@ -164,7 +167,7 @@ export class AdminService {
     const shareCounts = Object.fromEntries(cotas.map((row) => [row.status, row._count._all]));
     const groupedSales = new Map<string, { data: string; valor: number; quantidade: number }>();
     for (const payment of vendasPorDia) {
-      const key = payment.confirmadoEm?.toISOString().slice(0, 10) ?? 'sem-data';
+      const key = payment.confirmadoEm ? new Date(+payment.confirmadoEm-10800000).toISOString().slice(0,10) : 'sem-data';
       const current = groupedSales.get(key) ?? { data: key, valor: 0, quantidade: 0 };
       current.valor += Number(payment.valorBruto);
       current.quantidade += 1;
@@ -195,6 +198,7 @@ export class AdminService {
         cotasRegistradas: shareCounts.registrada ?? 0,
         cotasCanceladas: shareCounts.cancelada ?? 0,
         cotasPremiadas: shareCounts.premiada ?? 0,
+        aReceberPrazo:vendasPorDia.reduce((sum,row)=>sum+(row.cota?.origemVenda==='a_prazo'?Number(row.valorBruto):0),0).toFixed(2),
         arrecadacao: Number(recebimentos._sum.valorBruto ?? 0).toFixed(2),
         custoJogos: Number(recebimentos._sum.valorCustoBilhete ?? 0).toFixed(2),
         taxasAdministrativas: Number(recebimentos._sum.valorTaxaAdmin ?? 0).toFixed(2),
@@ -414,15 +418,16 @@ export class AdminService {
       ...(query.modalidade ? { bolao: { concurso: { modalidade: query.modalidade } } } : {}),
       ...(Object.keys(period).length ? { criadoEm: period } : {}),
     };
+    where.AND=[...(where.AND ? [where.AND].flat() : []),{origemVenda:{not:"prazo_excluido"}}];
     const paidWhere: Prisma.CotaWhereInput = { AND: [where, { status: { in: [StatusCota.paga, StatusCota.registrada, StatusCota.apurada, StatusCota.premiada] } }] };
     const summary = this.prisma.cota.aggregate({ where: paidWhere, _count: { _all: true }, _sum: { quantidade: true, valorPago: true } })
       .then((row) => ({ vendas: row._count._all, cotas: row._sum.quantidade ?? 0, valor: (row._sum.valorPago ?? new Prisma.Decimal(0)).toFixed(2) })).catch(() => null);
     const [items, total] = await Promise.all([
-      this.prisma.cota.findMany({ where, include: { comprador: { select: { id: true, nome: true, email: true } }, bolao: { include: { concurso: true, grupo: { select: { nome: true } } } }, afiliadoReferencia: { select: { id: true, codigoAfiliado: true, usuario: { select: { nome: true } } } }, pagamento: true, comissao: { select: { status: true, valor: true, loteRepasseId: true } } }, orderBy: { criadoEm: 'desc' }, skip, take }),
+      this.prisma.cota.findMany({ where, include: { comprador: { select: { id: true, nome: true, email: true } }, bolao: { include: { concurso: true, grupo: { select: { nome: true } } } }, afiliadoReferencia: { select: { id: true, codigoAfiliado: true, usuario: { select: { nome: true } } } }, pagamento: {include:{notaFiscal:{select:{id:true,status:true,numero:true,pdfUrl:true,xmlUrl:true}}}}, comissao: { select: { status: true, valor: true, loteRepasseId: true } } }, orderBy: { criadoEm: 'desc' }, skip, take }),
       this.prisma.cota.count({ where }),
     ]);
     const resumo = await summary;
-    return { resumo, items: items.map((share) => ({ ...share, titularCpf: `${share.titularCpf.slice(0, 3)}.***.***-${share.titularCpf.slice(-2)}`, valorPago: share.valorPago?.toFixed(2) ?? null, pagamento: share.pagamento ? { ...share.pagamento, valorBruto: share.pagamento.valorBruto.toFixed(2), valorTaxaAdmin: share.pagamento.valorTaxaAdmin.toFixed(2), valorComissaoAfiliado: share.pagamento.valorComissaoAfiliado.toFixed(2), valorCustoBilhete: share.pagamento.valorCustoBilhete.toFixed(2) } : null, comissao: share.comissao ? { status: share.comissao.status, valor: share.comissao.valor.toFixed(2), emLote: Boolean(share.comissao.loteRepasseId) } : null })), pagination: { page, pageSize, total, pages: Math.ceil(total / pageSize) } };
+    return { resumo, items: items.map((share) => ({ ...share, compradorId:share.compradorId, titularCpf: `${share.titularCpf.slice(0, 3)}.***.***-${share.titularCpf.slice(-2)}`, valorPago: share.valorPago?.toFixed(2) ?? null, pagamento: share.pagamento ? { ...share.pagamento, valorBruto: share.pagamento.valorBruto.toFixed(2), valorTaxaAdmin: share.pagamento.valorTaxaAdmin.toFixed(2), valorComissaoAfiliado: share.pagamento.valorComissaoAfiliado.toFixed(2), valorCustoBilhete: share.pagamento.valorCustoBilhete.toFixed(2) } : null, comissao: share.comissao ? { status: share.comissao.status, valor: share.comissao.valor.toFixed(2), emLote: Boolean(share.comissao.loteRepasseId) } : null })), pagination: { page, pageSize, total, pages: Math.ceil(total / pageSize) } };
   }
 
   async listPayments(query: AdminListQueryDto = {}) {
@@ -442,6 +447,7 @@ export class AdminService {
     ] } : {};
     const where: Prisma.PagamentoWhereInput = { ...(query.metodo ? {metodo:query.metodo} : {}), ...(query.status ? { status: query.status as StatusPagamento } : {}), ...(Object.keys(this.dateRange({ de: query.de, ate: query.ate })).length ? { criadoEm: this.dateRange({ de: query.de, ate: query.ate }) } : {}), ...search };
     // Totais do período e da busca, por situação (não dependem da página nem do filtro de status).
+    where.AND=[...(where.AND ? [where.AND].flat() : []),{cota:{origemVenda:{not:'prazo_excluido'}}}];
     const summaryWhere: Prisma.PagamentoWhereInput = { ...where, status: undefined };
     const summary = this.prisma.pagamento.groupBy({ by: ['status'], where: summaryWhere, _count: { _all: true }, _sum: { valorBruto: true, valorTaxaAdmin: true, valorComissaoAfiliado: true } })
       .then((rows) => Object.fromEntries(rows.map((row) => [row.status, { quantidade: row._count._all, valor: (row._sum.valorBruto ?? new Prisma.Decimal(0)).toFixed(2), taxa: (row._sum.valorTaxaAdmin ?? new Prisma.Decimal(0)).toFixed(2), comissao: (row._sum.valorComissaoAfiliado ?? new Prisma.Decimal(0)).toFixed(2) }]))).catch(() => null);
@@ -1227,7 +1233,7 @@ export class AdminService {
     const totals = { gross: Number(sums._sum.valorBruto ?? 0), fees: Number(sums._sum.valorTaxaAdmin ?? 0), cost: Number(sums._sum.valorCustoBilhete ?? 0), commissions: Number(sums._sum.valorComissaoAfiliado ?? 0) };
     await this.audit.record(this.prisma, { entidade: 'financeiro', entidadeId: user.id, evento: 'financeiro.consultado', atorId: user.id, payloadDepois: totals });
     const pagamentosSemCota = await this.prisma.pagamento.count({ where: { status: StatusPagamento.confirmado, cota: { status: { in: [StatusCota.cancelada, StatusCota.estornada] } } } });
-    const cotasPagasSemPagamento = await this.prisma.cota.count({ where: { status: { in: [StatusCota.paga, StatusCota.registrada, StatusCota.apurada, StatusCota.premiada] }, OR: [{ pagamento: null }, { pagamento: { status: { not: StatusPagamento.confirmado } } }] } });
+    const cotasPagasSemPagamento = await this.prisma.cota.count({ where: { NOT:{origemVenda:'cortesia',valorPago:0,pagamento:null}, status: { in: [StatusCota.paga, StatusCota.registrada, StatusCota.apurada, StatusCota.premiada] }, OR: [{ pagamento: null }, { pagamento: { status: { not: StatusPagamento.confirmado } } }] } });
     // Arrecadação = custo dos bilhetes + taxa de administração; a comissão do afiliado sai da taxa.
     const fechaArrecadacao = Math.abs(totals.gross - totals.cost - totals.fees) < 0.01;
     const invite = await inviteCommissionTotals(this.prisma, { cota: { pagamento: { status: StatusPagamento.confirmado } } });

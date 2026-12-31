@@ -1,3 +1,4 @@
+import { collectCredit } from '../wallet/credit-sale';
 import { checkPurchase } from '../shares/credit';
 import { insideSale, saleDeadline, paymentLimit } from '../pools/deadline';
 import { approvedDocument } from '../legal/documents';
@@ -91,6 +92,46 @@ export class PaymentsService {
   }
 
   /** Métodos oferecidos ao cliente: os do provedor principal e os do cartão, sem repetir. */
+  creditProvider(){return this.enabled ? this.coraProvider() : null;}
+
+  async cancelCreditBill(id:string){
+    const provider=this.creditProvider();
+    const p=await this.prisma.pagamento.findUniqueOrThrow({where:{id},include:{cota:true}});
+    if(!provider||!p.pspTransactionId||p.pspProvedor!=='cora'||p.cota.origemVenda!=='a_prazo'||p.origem!=='a_prazo')
+      throw new ConflictException('Confira a situação da cobrança.');
+    const before=await provider.fetchStatus(p.pspTransactionId);
+    if(before.status==='confirmed')throw new ConflictException('Boleto pago. Aguarde a conciliação.');
+    if(before.status==='pending')await provider.cancelCharge(p.pspTransactionId);
+    if((await provider.fetchStatus(p.pspTransactionId)).status!=='failed')
+      throw new ConflictException('O banco ainda não confirmou o cancelamento.');
+    const change=await this.prisma.pagamento.updateMany({where:{id,pspTransactionId:p.pspTransactionId,
+      cota:{origemVenda:'a_prazo'}},data:{pspProvedor:'manual',observacao:'boleto_cancelado',
+      pspTransactionId:null,boletoUrl:null,linhaDigitavel:null,codigoBarras:null}});
+    if(!change.count)throw new ConflictException('Cobrança alterada. Recarregue a conta.');
+    await this.audit.record(this.prisma,{entidade:'gestao_privada',entidadeId:p.cota.bolaoId,
+      evento:'privado.boleto_cancelado',payloadDepois:{pagamentoId:p.id,cotaId:p.cotaId,bolaoId:p.cota.bolaoId,
+      autor:'Cora',motivo:'Cancelamento bancário confirmado',nome:p.cota.titularNome,referencia:p.pspTransactionId,valorCentavos:p.valorBruto.times(100).toNumber()}});
+  }
+
+  async issueCreditBill(id:string){
+    const provider=this.creditProvider();
+    const p=await this.prisma.pagamento.findUniqueOrThrow({where:{id},include:{cota:{include:{comprador:true}}}});
+    if(!provider || p.pspProvedor!=='emitindo'||p.origem!=='a_prazo'||p.cota.origemVenda!=='a_prazo'||
+      p.status!=='confirmado'||!p.vencimentoEm||p.vencimentoEm<=new Date())
+      throw new ConflictException('Emissão indisponível. Confira o vencimento e a cobrança.');
+    const slip=await provider.createCharge({externalReference:id,idempotencyKey:id,method:'boleto',
+      value:Number(p.valorBruto),dueDate:brazilDate(p.vencimentoEm),customerName:p.cota.titularNome,
+      customerCpf:p.cota.titularCpf,customerEmail:p.cota.comprador.email,description:'Quitação de cota '+p.cotaId.slice(0,8)}).catch(async err=>{
+        // Só libera edição quando a recusa é inequívoca. Timeout exige a mesma chave de emissão.
+        if(err instanceof BadRequestException || /recusou a cobrança \(HTTP (400|422)\)/.test(String(err?.message)))
+          await this.prisma.pagamento.updateMany({where:{id,pspProvedor:'emitindo'},data:{pspProvedor:'manual'}});
+        throw err;
+      });
+    await this.prisma.pagamento.updateMany({where:{id,pspProvedor:'emitindo'},data:{pspProvedor:provider.name,
+      pspTransactionId:slip.transactionId,boletoUrl:slip.boleto?.url,linhaDigitavel:slip.boleto?.digitableLine,
+      codigoBarras:slip.boleto?.barcode}});
+  }
+
   private allMethods(): ChargeMethod[] {
     return [...new Set([...this.providers.values()].flatMap((candidate) => candidate.methods))];
   }
@@ -269,6 +310,7 @@ export class PaymentsService {
       this.logger.warn(`Evento de pagamento sem registro local: ${transactionId}`);
       return { ignorado: true };
     }
+    if(payment.origem==='a_prazo' && status!=='confirmed')return {ignorado:true};
     if (status === 'confirmed') {
       if (paidAmount === undefined || !Number.isFinite(paidAmount)) throw new BadRequestException('Provedor não informou o valor pago; conciliação necessária.');
       return this.confirmPayment(transactionId, undefined, paidAmount, providerName);
@@ -280,6 +322,11 @@ export class PaymentsService {
   async confirmPayment(transactionId: string, actorId?: string, paidAmount?: number, providerName: string = this.provider.name) {
     const payment = await this.prisma.pagamento.findFirst({ where: { pspTransactionId: transactionId, pspProvedor: providerName }, include: { cota: true } });
     if (!payment) throw new NotFoundException('Pagamento não encontrado para confirmação.');
+    if(payment.origem==='a_prazo'){
+      if(paidAmount==null || !Number.isFinite(paidAmount))throw new ConflictException('Confira o valor liquidado.');
+      await this.prisma.$transaction(tx=>collectCredit(tx,payment.id,payment.cota.compradorId,Math.round(paidAmount*100),'boleto',undefined,transactionId));
+      return this.toPublicPayment(payment);
+    }
     if (payment.status === StatusPagamento.confirmado && payment.cota.status === StatusCota.paga) return this.toPublicPayment(payment);
     if (paidAmount !== undefined && (!Number.isFinite(paidAmount) || Math.round(paidAmount * 100) !== Math.round(Number(payment.valorBruto) * 100))) {
       await this.audit.record(this.prisma, { entidade: 'pagamento', entidadeId: payment.id, evento: 'pagamento.valor_divergente', atorId: actorId, payloadDepois: { esperado: payment.valorBruto.toFixed(2), recebido: paidAmount } as unknown as Prisma.InputJsonValue });
@@ -354,7 +401,7 @@ export class PaymentsService {
   async releasePayment(paymentId: string, status: 'falhou' | 'estornado', actorId?: string) {
     let payment = await this.prisma.pagamento.findUnique({ where: { id: paymentId }, include: { cota: true } });
     if (!payment) throw new NotFoundException('Pagamento não encontrado.');
-    if (payment.cota.origemVenda==='a_prazo') throw new ConflictException('Existe um débito em aberto.');
+    if (payment.origem==='a_prazo') throw new ConflictException('Existe um débito em aberto.');
     if (status === StatusPagamento.falhou && payment.status === StatusPagamento.confirmado) return this.toPublicPayment(payment);
     if (payment.status === status) return this.toPublicPayment(payment);
     const target = payment;
@@ -393,6 +440,17 @@ export class PaymentsService {
     if (!this.enabled) return summary;
     for (const provider of this.providers.values()) {
       if (!provider.fetchStatus) continue;
+      if(this.creditProvider()===provider){
+        const bills=await this.prisma.pagamento.findMany({where:{origem:'a_prazo',status:'confirmado',pspProvedor:provider.name,
+          pspTransactionId:{not:null},cota:{origemVenda:'a_prazo'}},select:{pspTransactionId:true}});
+        for(const bill of bills){
+          try{
+            const id=bill.pspTransactionId!;
+            const current=await provider.fetchStatus(id);
+            if(current.status==='confirmed')await this.confirmPayment(id,undefined,current.paidAmount,provider.name);
+          }catch{summary.erros++;}
+        }
+      }
       const pending = await this.prisma.pagamento.findMany({
         where: { status: StatusPagamento.pendente, origem: 'gateway', pspProvedor: provider.name, pspTransactionId: { not: null }, criadoEm: { gt: new Date(Date.now() - 10 * 86_400_000) } },
         include: { cota: true },
@@ -443,7 +501,7 @@ export class PaymentsService {
   async markPaidManually(shareId: string, dto: ManualPaymentDto, admin: AuthUser) {
     const share = await this.prisma.cota.findUnique({ where: { id: shareId }, include: { bolao: true, afiliadoReferencia: true, pagamento: true, cupomUso: true } });
     if (!share) throw new NotFoundException('Cota não encontrada.');
-    if (['a_prazo','prazo_quitado','cortesia'].includes(share.origemVenda)) throw new ConflictException('Use a gestão privada para esta cota.');
+    if (share.pagamento?.origem==='a_prazo'||['a_prazo','prazo_quitado','cortesia'].includes(share.origemVenda)) throw new ConflictException('Use a gestão privada para esta cota.');
     if (share.status !== StatusCota.reservada && share.status !== StatusCota.cancelada) throw new ConflictException('Somente cotas reservadas (ou expiradas) podem receber baixa manual.');
     if (share.pagamento?.status === StatusPagamento.confirmado) throw new ConflictException('Esta cota já possui pagamento confirmado.');
     const chargeProvider = this.providerByName(share.pagamento?.pspProvedor);
@@ -594,6 +652,7 @@ export class PaymentsService {
       await this.lockBolao(tx, found.bolaoId);
       const share = await tx.cota.findUnique({ where: { id: shareId }, include: { pagamento: { include: { notaFiscal: true } }, comissao: true, _count: { select: { anexos: true } } } });
       if (!share) throw new NotFoundException('Cota não encontrada.');
+      if(share.pagamento?.origem==='a_prazo')throw new ConflictException('Venda preservada no histórico.');
       const expiredReservation = share.status === StatusCota.reservada && share.expiraReservaEm !== null && share.expiraReservaEm <= new Date();
       if (share.status !== StatusCota.cancelada && !expiredReservation) throw new ConflictException('Só é possível excluir compra cancelada, vencida ou que falhou. Cancele a reserva antes, se ela ainda estiver valendo.');
       const payment = share.pagamento;
@@ -630,7 +689,7 @@ export class PaymentsService {
       const share = await tx.cota.findUnique({ where: { id: shareId }, include: { pagamento: { include: { notaFiscal: true } }, comissao: true } });
       if (!share) throw new NotFoundException('Cota não encontrada.');
       const payment = share.pagamento;
-      if (share.origemVenda==='a_prazo') throw new ConflictException('Existe um débito em aberto.');
+      if (share.pagamento?.origem==='a_prazo') throw new ConflictException('Existe um débito em aberto.');
       const note = payment?.notaFiscal ?? null;
       if (note && note.status === 'emitida' && note.origem !== 'manual') throw new ConflictException('Esta cota tem nota fiscal emitida de verdade. Cancele a nota em Financeiro > Notas fiscais antes de apagar.');
       if (share.comissao && (share.comissao.status === StatusComissao.paga || share.comissao.loteRepasseId)) throw new ConflictException('A comissão desta cota já entrou em um repasse. Ela precisa ficar guardada.');
@@ -666,7 +725,7 @@ export class PaymentsService {
   async cancelShare(shareId: string, dto: CancelShareDto, admin: AuthUser) {
     const share = await this.prisma.cota.findUnique({ where: { id: shareId }, include: { pagamento: true } });
     if (!share) throw new NotFoundException('Cota não encontrada.');
-    if (share.origemVenda==='a_prazo') throw new ConflictException('Existe um débito em aberto.');
+    if (share.pagamento?.origem==='a_prazo') throw new ConflictException('Existe um débito em aberto.');
     if (share.origemVenda==='cortesia' && (!isSuperAdmin(admin) || admin.verComoPor || admin.espelho)) throw new ForbiddenException('Apenas a conta principal pode cancelar uma cortesia.');
     if (([StatusCota.registrada, StatusCota.apurada, StatusCota.premiada] as StatusCota[]).includes(share.status)) throw new ForbiddenException('Cotas já registradas na loteria não podem ser canceladas por aqui.');
     if (share.status === StatusCota.cancelada || share.status === StatusCota.estornada) throw new ConflictException('A cota já está cancelada.');
@@ -841,6 +900,7 @@ export class PaymentsService {
   private async refundPaidShare(shareId: string, dto: { devolucao: 'carteira' | 'pix'; resposta?: string }, admin: AuthUser, requestId: string | null) {
     const share = await this.prisma.cota.findUnique({ where: { id: shareId }, include: { pagamento: { include: { notaFiscal: true } }, bolao: { include: { concurso: true } } } });
     if (!share || !share.pagamento) throw new NotFoundException('Cota não encontrada.');
+    if(share.pagamento.origem==='a_prazo') throw new ConflictException('Use a gestão privada.');
     const payment = share.pagamento;
     const resuming = share.status === StatusCota.estornada && payment.status === StatusPagamento.estornado && requestId !== null;
     if (!resuming) {

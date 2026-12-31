@@ -2,6 +2,7 @@ import { ValidationPipe } from '@nestjs/common';
 import { OwnerOperations, CreditDto, requireOwner } from './owner-operations';
 import { reconcileRow } from '../reports/pool-monitor';
 import { checkPurchase } from '../shares/credit';
+import { buyerName } from './credit-sale';
 import { randomUUID } from 'node:crypto';
 
 describe('Operações privadas',()=>{
@@ -9,6 +10,16 @@ describe('Operações privadas',()=>{
   const actor={id:randomUUID(),email:'principal@example.invalid',papel:'admin'} as const;
   beforeAll(()=>{process.env.ADMIN_BOOTSTRAP_EMAIL=actor.email;});
   afterAll(()=>{if(previous===undefined) delete process.env.ADMIN_BOOTSTRAP_EMAIL;else process.env.ADMIN_BOOTSTRAP_EMAIL=previous;});
+  it('exige um titular real para a compra a prazo',()=>{
+    for(const name of ['','Administrador BL','Admin','Cliente','Sem nome','1234'])expect(()=>buyerName(name)).toThrow();
+    expect(buyerName(' Maria  da Conceição ')).toBe('Maria da Conceição');
+  });
+  it('bloqueia alterações financeiras em sessão de visualização',async()=>{
+    const ops=new OwnerOperations({} as any,{} as any);
+    const viewer={...actor,espelho:true} as any;
+    await expect(ops.manage(viewer,{} as any)).rejects.toThrow(/exclusiva/);
+    await expect(ops.settle(viewer,{} as any)).rejects.toThrow(/exclusiva/);
+  });
   it('isola a conta principal e recusa espelho e impersonação',()=>{
     expect(()=>requireOwner(actor as any)).not.toThrow();
     for(const change of [{papel:'cotista'},{email:'outro@example.invalid'},{verComoPor:'staff'},{espelho:true}])
@@ -40,7 +51,7 @@ describe('Operações privadas',()=>{
     expect(reconcileRow('paga',0,null)).toBeTruthy();
     expect(reconcileRow('paga',0,debt,'cortesia')).toBeTruthy();
     expect(reconcileRow('paga',0,null,'a_prazo')).toBeTruthy();
-    expect(reconcileRow('registrada',0,debt,'a_prazo')).toBeNull();
+    expect(reconcileRow('registrada',60,{...debt,status:'confirmado'},'a_prazo')).toBeNull();
     expect(reconcileRow('apurada',60,debt,'a_prazo')).toBeTruthy();
     expect(reconcileRow('premiada',60,{...debt,status:'confirmado'},'prazo_quitado')).toBeNull();
   });

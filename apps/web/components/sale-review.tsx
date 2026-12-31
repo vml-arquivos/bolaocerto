@@ -93,7 +93,7 @@ export function SaleReview({
   const due=p.vencimentoEm??row.vencimento;
   const deadline=c.expiraReservaEm??row.reservaAte;
   const amount = p.valorBruto ?? row.valorNota ?? row.valorBruto ?? row.valorTotal ?? row.valor;
-  const name = c.comprador?.nome ?? row.comprador;
+  const name = (p.origem==='a_prazo'||c.origemVenda==='cortesia')?c.titularNome:c.comprador?.nome ?? row.comprador;
   return (
     <>
       <button className="admin-button admin-button-small" type="button" onClick={() => set(true)}>

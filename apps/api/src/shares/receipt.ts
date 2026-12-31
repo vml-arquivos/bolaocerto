@@ -77,7 +77,7 @@ export function buildReceiptData(share: ReceiptSource, now = new Date()): Receip
   const pct = (value: number) => (gross > 0 ? Math.round((value / gross) * 1000) / 10 : 0);
   const feePct = Number(share.bolao.taxaAdministracaoPct);
   const modality = MODALITY_NAMES[share.bolao.concurso.modalidade] ?? share.bolao.concurso.modalidade;
-  const method = METHOD_NAMES[payment.metodo] ?? payment.metodo;
+  const method = (payment as {origem?:string}).origem==='a_prazo'?'Crédito BL · venda a prazo':METHOD_NAMES[payment.metodo] ?? payment.metodo;
   const commissionPct = share.comissao?.percentual ? Number(share.comissao.percentual) : null;
   const explicacoes = [
     { titulo: 'O que você pagou', texto: `${share.quantidade} cota(s) de ${brl(Number(share.bolao.valorCota))} no bolão da ${modality}, concurso ${share.bolao.concurso.numeroConcurso}. Total pago: ${brl(gross)}.` },
@@ -130,7 +130,7 @@ export async function buildReceiptPdf(data: ReceiptData, verifyUrl: string | nul
   let y = headerEnd + 34;
   doc.save().roundedRect(left, y, inner, 26, 4).fill('#E3F4EA').restore();
   doc.fillColor(PDF_COLORS.accent).font('Helvetica-Bold').fontSize(11);
-  textInMargin(doc, `PAGAMENTO CONFIRMADO${data.pagamento.confirmadoEm ? ` em ${formatDateBr(data.pagamento.confirmadoEm)}` : ''}`, left + 12, y + 8, { width: inner - 24 });
+  textInMargin(doc, `${data.pagamento.metodoNome.startsWith("Crédito BL")?"VENDA A PRAZO CONFIRMADA":"PAGAMENTO CONFIRMADO"}${data.pagamento.confirmadoEm ? ` em ${formatDateBr(data.pagamento.confirmadoEm)}` : ''}`, left + 12, y + 8, { width: inner - 24 });
   y += 38;
 
   const heading = (title: string) => {

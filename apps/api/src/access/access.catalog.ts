@@ -50,6 +50,7 @@ const R = (prefix: string, read: string[], write: string[] = [read[0]!]): RouteR
  * bolão); gravação vale só para a função dona. Rota fora desta lista segue só a regra de perfil, como antes.
  */
 const ROUTES: RouteRule[] = [
+  R('admin/dashboard/fluxo', ['visao-geral','financeiro']),
   R('admin/dashboard', ['visao-geral']),
   R('admin/relatorios', ['relatorios', 'financeiro', 'notas-fiscais', 'comissoes']),
   R('admin/downloads', ['relatorios', 'notas-fiscais', 'financeiro', 'cotas']),

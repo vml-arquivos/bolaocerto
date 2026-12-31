@@ -14,7 +14,7 @@ export function cancellationInfo(
   days = cancelWindowDays(),
   now = new Date(),
 ): CancellationInfo {
-  if (share.origemVenda==='a_prazo') return { tipo:'nenhum', pode:false, ate:null, motivoBloqueio:'Venda a prazo em aberto. Fale com a equipe.' };
+  if (share.origemVenda==='a_prazo'||share.origemVenda==='prazo_quitado') return { tipo:'nenhum', pode:false, ate:null, motivoBloqueio:'Venda a prazo em aberto. Fale com a equipe.' };
   if (share.origemVenda==='cortesia') return { tipo:'nenhum', pode:false, ate:null, motivoBloqueio:'Cota sem cobrança. Para alterações, fale com a equipe.' };
   if (share.status === StatusCota.reservada) return { tipo: 'reserva', pode: true, ate: null, motivoBloqueio: null };
   if (share.status !== StatusCota.paga) {

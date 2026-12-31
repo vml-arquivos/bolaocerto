@@ -133,7 +133,7 @@ export class ReportsService {
       ...(query.status ? { status: query.status as StatusCota } : {}),
       ...(query.bolaoId ? { bolaoId: query.bolaoId } : {}),
       ...(query.afiliadoId ? { afiliadoReferenciaId: query.afiliadoId } : {}),
-      ...(query.origem ? { origemVenda: query.origem } : {}),
+      origemVenda:query.origem||{notIn:['prazo_excluido','prazo_estornado']},
       ...(and.length ? { AND: and } : {}),
     };
   }
@@ -142,7 +142,7 @@ export class ReportsService {
     const payment = share.pagamento;
     const expired = share.status === StatusCota.reservada && share.expiraReservaEm !== null && share.expiraReservaEm < new Date();
     return {
-      cotaId: share.id, pagamentoId: payment?.id ?? null, comprador: share.comprador.nome,
+      cotaId: share.id, pagamentoId: payment?.id ?? null, comprador: payment?.origem==="a_prazo"?share.titularNome:share.comprador.nome,
       criadoEm: share.criadoEm,
       modalidade: share.bolao.concurso.modalidade,
       concurso: share.bolao.concurso.numeroConcurso,
@@ -159,7 +159,7 @@ export class ReportsService {
       valorTotal: share.origemVenda==='cortesia' ? 0 : payment ? Number(payment.valorBruto) : round2(Number(share.bolao.valorCota) * share.quantidade),
       statusCota: expired ? 'reservada (vencida)' : share.status,
       statusPagamento: payment ? payment.status : 'sem cobrança',
-      metodo: payment ? payment.metodo : null,
+      metodo: payment?.origem==='a_prazo'?'Crédito BL':payment ? payment.metodo : null,
       origem: share.origemVenda,
       pagoEm: payment?.confirmadoEm ?? null,
       vencimento: payment?.vencimentoEm ?? share.expiraReservaEm,
@@ -428,7 +428,7 @@ export class ReportsService {
         { label: 'Vendas listadas', value: String(rows.length) },
         { label: 'Cotas vendidas', value: String(rows.reduce((sum, row) => sum + Number(row.quantidade ?? 0), 0)) },
         { label: 'Valor total', value: brl(rows.reduce((sum, row) => sum + Number(row.valorTotal ?? 0), 0)) },
-        { label: 'Recebido (pago)', value: brl(paidRows.reduce((sum, row) => sum + Number(row.valorTotal ?? 0), 0)), hint: `${paidRows.length} pagamentos confirmados` },
+        { label: 'Vendas confirmadas', value: brl(paidRows.reduce((sum, row) => sum + Number(row.valorTotal ?? 0), 0)), hint: `${paidRows.length} pagamentos confirmados` },
         { label: 'Taxa da plataforma', value: brl(paidRows.reduce((sum, row) => sum + Number(row.taxaAdmin ?? 0), 0)) },
       ],
       sections: [{ title: 'Vendas', columns: pick(SALES_COLUMNS, ['codigoBolao', 'criadoEm', 'modalidade', 'concurso', 'participante', 'cpf', 'quantidade', 'valorTotal', 'statusCota', 'statusPagamento', 'metodo', 'pagoEm', 'taxaAdmin', 'afiliado'], ['quantidade', 'valorTotal', 'taxaAdmin']), rows }],
@@ -480,11 +480,11 @@ export class ReportsService {
     } });
     if (!pool) throw new NotFoundException('Bolão não encontrado.');
     const full = true; // painel exclusivo do administrador: CPF completo, sem máscara
-    const shares = await this.prisma.cota.findMany({ where: { bolaoId: id }, include: {
+    const shares = await this.prisma.cota.findMany({ where: { bolaoId: id,origemVenda:{not:'prazo_excluido'} }, include: {
       ...SHARE_INCLUDE, pagamento: { include: { notaFiscal: { select: { status: true, numero: true } } } },
     }, orderBy: [{ titularNome: 'asc' }, { criadoEm: 'asc' }] });
     const rows = shares.map((share) => ({
-      ...this.shareRow(share, full), comprador: share.comprador.nome,
+      ...this.shareRow(share, full),
       valorPagoCota:share.valorPago==null?null:Number(share.valorPago),
       cobranca:share.pagamento?.pspTransactionId??null,
       divergencia:reconcileRow(share.status,share.valorPago,share.pagamento,share.origemVenda),
@@ -624,6 +624,7 @@ export class ReportsService {
     const range = this.range(query);
     const items = await this.prisma.pagamento.findMany({
       where: {
+        NOT:{cota:{origemVenda:'prazo_excluido'}},
         ...(range ? { criadoEm: range } : {}),
         ...(query.statusPagamento && query.statusPagamento !== 'sem_pagamento' ? { status: query.statusPagamento as StatusPagamento } : {}),
         ...(query.metodo ? { metodo: query.metodo as MetodoPagamento } : {}),
@@ -639,9 +640,9 @@ export class ReportsService {
       const commission = item.cota.comissao && item.cota.comissao.status !== StatusComissao.cancelada ? Number(item.cota.comissao.valor) : 0;
       return {
         criadoEm: item.criadoEm,
-        cotaId:item.cotaId, pagamentoId:item.id, comprador:item.cota.comprador.nome, confirmadoEm: item.confirmadoEm,
+        cotaId:item.cotaId, pagamentoId:item.id, comprador:item.origem==='a_prazo'?item.cota.titularNome:item.cota.comprador.nome, confirmadoEm: item.confirmadoEm,
         ...reviews.get(item.id), reservaAte:item.cota.expiraReservaEm,
-        recebido:confirmed?Number(item.valorBruto):0,
+        recebido:confirmed&&item.cota.origemVenda!=='a_prazo'?Number(item.valorBruto):0,
         participante: item.cota.titularNome,
         cpf: full ? formatCpf(item.cota.titularCpf) : maskCpf(item.cota.titularCpf),
         email: item.cota.comprador.email,
@@ -653,7 +654,7 @@ export class ReportsService {
         grupo: item.cota.bolao.grupo?.nome ?? null,
         afiliadoNome: item.cota.afiliadoReferencia?.usuario?.nome ?? null,
         quantidade: item.cota.quantidade,
-        metodo: item.metodo,
+        metodo:item.origem==='a_prazo'?(item.cota.origemVenda==='a_prazo'?'Crédito BL · a receber':'Crédito BL'):item.metodo,
         provedor: item.pspProvedor,
         cobranca: item.pspTransactionId,
         origem: item.origem,
@@ -693,7 +694,8 @@ export class ReportsService {
       subtitle: 'Para cada pagamento: quanto foi pago, quanto vai para os jogos, quanto fica com a plataforma e quanto vai para o afiliado.',
       kpis: [
         { label: 'Pagamentos confirmados', value: String(confirmedRows.length), hint: `de ${rows.length} listados` },
-        { label: 'Valor bruto recebido', value: brl(sumOf(confirmedRows, 'valorBruto')) },
+        { label: 'Vendas confirmadas', value: brl(sumOf(confirmedRows, 'valorBruto')) },
+        {label:'A receber na carteira',value:brl(sumOf(confirmedRows,'valorBruto')-sumOf(confirmedRows,'recebido'))},
         { label: 'Custo dos jogos', value: brl(sumOf(confirmedRows, 'custoBilhete')) },
         { label: 'Taxa de administração', value: brl(sumOf(confirmedRows, 'taxaAdmin')) },
         { label: 'Resultado da plataforma', value: brl(sumOf(confirmedRows, 'resultadoPlataforma')), hint: 'taxa menos comissões' },

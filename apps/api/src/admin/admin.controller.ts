@@ -33,6 +33,10 @@ import {
 export class AdminController {
   constructor(private readonly admin: AdminService, private readonly saleTransfer: ShareSaleTransferService) {}
 
+  @Get('admin/dashboard/fluxo')
+  @Roles('admin')
+  live(@Query() query:DashboardQueryDto){return this.admin.live(query);}
+
   @Get('admin/dashboard/insights')
   @Roles('admin')
   dashboardInsights(@Query() query: DashboardQueryDto) {

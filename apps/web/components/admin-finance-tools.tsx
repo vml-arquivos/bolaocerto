@@ -524,7 +524,7 @@ export function ManualContestForm({ onDone, notify }: { onDone: () => Promise<vo
 
 const MODE_TEXT: Record<string, string> = { off: 'Desligada', manual: 'Manual', auto: 'Automática' };
 
-function NoteForm({ kind, onSubmit, onCancel, busy }: { kind: 'emitir' | 'manual' | 'cancelar'; onSubmit: (values: Record<string, string>) => void; onCancel: () => void; busy: boolean }) {
+export function NoteForm({ kind, onSubmit, onCancel, busy }: { kind: 'emitir' | 'manual' | 'cancelar'; onSubmit: (values: Record<string, string>) => void; onCancel: () => void; busy: boolean }) {
   function submit(event: FormEvent<HTMLFormElement>) {
     event.preventDefault();
     const form = new FormData(event.currentTarget);

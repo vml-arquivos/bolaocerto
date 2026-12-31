@@ -24,6 +24,8 @@ function OwnerPanel({poolId,onClose,onChanged,reportOnly,pendingOnly}:Props) {
   const [self,setSelf]=useState(Boolean(poolId));
   const [email,setEmail]=useState('');
   const [amount,setAmount]=useState(poolId?'1':'');
+  const [holder,setHolder]=useState('');
+  const generic=(s:string)=>!s?.trim()||/^(administrador|admin|superadmin|super admin|bolão livre|sistema|sem nome|cotista|cliente)( |$)/i.test(s.trim());
   const [credit,setCredit]=useState(false);
   const [cap,setCap]=useState(''),[due,setDue]=useState('');
   const [kind,setKind]=useState('bonus');
@@ -55,6 +57,7 @@ function OwnerPanel({poolId,onClose,onChanged,reportOnly,pendingOnly}:Props) {
         throw new Error('Informe vencimento e limite suficiente para cobrir a venda, até R$ 10.000,00.');
       if(poolId && data.bolao.livres!=null && qty>data.bolao.livres) throw new Error('A quantidade supera as cotas disponíveis.');
       if(!poolId && delta<0 && data.conta.saldoCentavos+delta<0) throw new Error('Saldo insuficiente. Disponível '+money(data.conta.saldoCentavos)+'.');
+      setHolder(generic(data.conta.nome)?'':data.conta.nome);
       setPreview({...data,id:crypto.randomUUID()});
     } catch(e){setError(fail(e));} finally{setBusy(false);}
   }
@@ -66,7 +69,7 @@ function OwnerPanel({poolId,onClose,onChanged,reportOnly,pendingOnly}:Props) {
     const base={operacaoId:preview.id,usuarioId:conta.id,email:conta.email,motivo:reason.trim(),confirmado:true};
     try {
       const result=poolId
-        ? await post(credit?'privado/prazo':'privado/cortesia',{...base,...(credit?{tetoCentavos:ownerCents(cap),vencimento:due,aceitePrazo:accepted}:{}),bolaoId:poolId,quantidade:qty,aceiteTermoConfirmado:accepted,
+        ? await post(credit?'privado/prazo':'privado/cortesia',{...base,titular:holder.trim(),...(credit?{tetoCentavos:ownerCents(cap),vencimento:due,aceitePrazo:accepted}:{}),bolaoId:poolId,quantidade:qty,aceiteTermoConfirmado:accepted,
           termoMandatoHash:termo.hash,limite:bolao.limite,concurso:bolao.concurso,valorCota:bolao.valorCota})
         : await post('ajuste',{...base,tipo:kind,valorCentavos:delta,saldoAnterior:conta.saldoCentavos});
       setDone(result);reset();
@@ -83,7 +86,7 @@ function OwnerPanel({poolId,onClose,onChanged,reportOnly,pendingOnly}:Props) {
         {done.cotaId && <span>Cota · {done.cotaId}</span>}<small>Operação · {done.operacaoId}</small>
         <button type="button" className="admin-button" onClick={close}>Concluir</button>
       </section> : !preview ? <form className={style.stack} onSubmit={review}>
-        <p>{credit?'A cota participa do sorteio. A dívida impede novas compras até a quitação integral, mesmo após o vencimento.':poolId?'A participação ocupa vagas e entra na apuração. Não gera cobrança, receita ou comissão.':'O ajuste movimenta crédito interno do BL. Não transfere dinheiro para uma conta bancária.'}</p>
+        <p>{credit?'A venda entra no financeiro do BL e gera um débito na carteira do titular. A dívida impede novas compras até a quitação integral, mesmo após o vencimento.':poolId?'A participação ocupa vagas e entra na apuração. Não gera cobrança, receita ou comissão.':'O ajuste movimenta crédito interno do BL. Não transfere dinheiro para uma conta bancária.'}</p>
         <fieldset disabled={busy} className={style.stack}>
           <legend>Quem recebe o lançamento?</legend>
           <div className="admin-row-actions">{[true,false].map(v=><button key={String(v)} type="button" aria-pressed={self===v}
@@ -101,8 +104,10 @@ function OwnerPanel({poolId,onClose,onChanged,reportOnly,pendingOnly}:Props) {
         </fieldset>
       </form> : <form className={style.stack} onSubmit={submit}>
         <section className={style.summary}>
-          <strong>{preview.conta.nome} {preview.conta.propria?'· Minha conta':''}</strong><span>{preview.conta.email}</span>
+          <strong>{poolId?holder||'Identifique o titular':preview.conta.nome} {preview.conta.propria?'· Minha conta':''}</strong><span>{preview.conta.email}</span>
           {poolId ? <>
+            {generic(preview.conta.nome)&&<label className="admin-field">Nome completo do titular deste CPF<input required maxLength={150} value={holder} onChange={e=>{setHolder(e.target.value);setConfirmed(false);setAccepted(false)}}/></label>}
+            {credit&&<span>Carteira após a venda · {money(preview.conta.saldoCentavos-Math.round(100*Number(preview.bolao.valorCota))*qty)}</span>}
             <span>{modalityNames[preview.bolao.modalidade]} · Concurso {preview.bolao.concurso} · {poolCode(poolId)}</span>
             <span>Limite · {dateTime(preview.bolao.limite)} (Brasília)</span>
             <span>{preview.bolao.livres??'Sem limite de'} cotas livres · Valor unitário de referência {brl(preview.bolao.valorCota)}</span>
@@ -119,7 +124,7 @@ function OwnerPanel({poolId,onClose,onChanged,reportOnly,pendingOnly}:Props) {
             {preview.conta.propria?'Li e aceito o termo de participação.':'Confirmo que o titular aceitou esta versão do termo e autorizou a participação.'}{credit?' Confirmo também o aceite do valor a prazo, vencimento e bloqueio de compras pelo titular.':''}</label></>}
         <label className={style.check}><input type="checkbox" checked={confirmed} onChange={e=>setConfirmed(e.target.checked)}/>Conferi a conta e os dados. Confirmo o lançamento.</label>
         <div className="admin-row-actions"><button type="button" disabled={busy} className="admin-button" onClick={reset}>Editar</button>
-          <button disabled={busy||!confirmed||Boolean(poolId&&!accepted)} className="admin-button admin-button-primary">{busy?'Registrando…':operation}</button></div>
+          <button disabled={busy||!confirmed||Boolean(poolId&&(!accepted||generic(holder)))} className="admin-button admin-button-primary">{busy?'Registrando…':operation}</button></div>
       </form>}
       {!report&&error&&<p role="alert" className="admin-toast admin-toast-error">{error}</p>}
     </div>
@@ -154,7 +159,7 @@ function Ledger({poolId,pendingOnly}:{poolId?:string;pendingOnly?:boolean}) {
     <form className={style.stack} onSubmit={e=>{e.preventDefault();void load();}}>
       <label className="admin-field">E-mail do titular<input type="email" disabled={busy} value={email} onChange={e=>{setEmail(e.target.value);clear();}}/></label>
       {!pendingOnly&&<label className="admin-field">Tipo<select value={type} disabled={busy} onChange={e=>{setType(e.target.value);clear();}}>
-        <option value="">Todos os lançamentos</option><option value="pendente">A receber · quitar</option><option value="prazo">Vendas a prazo</option><option value="quitacao">Quitações</option><option value="cortesia">Cotas sem pagamento</option><option value="credito">Créditos</option><option value="debito">Débitos</option>
+        <option value="">Todos os lançamentos</option><option value="pendente">A receber · quitar</option><option value="quitadas">Vendas liquidadas · estornar</option><option value="prazo">Vendas a prazo</option><option value="quitacao">Quitações</option><option value="cortesia">Cotas sem pagamento</option><option value="credito">Créditos</option><option value="debito">Débitos</option>
       </select></label>}
       <button className="admin-button" disabled={busy}>{busy?'Consultando…':'Filtrar'}</button>
     </form>
@@ -163,7 +168,8 @@ function Ledger({poolId,pendingOnly}:{poolId?:string;pendingOnly?:boolean}) {
     {!busy&&!error&&!items.length&&<p>Não há lançamentos para este filtro.</p>}
     {items.map(row=>{
       const d=row.payloadDepois;
-      if(row.evento==='pendente')return <Collect key={row.id} row={row} reload={()=>{setMessage("Quitação registrada para "+d.nome+" · "+money(d.valorCentavos));void load();}}/>;
+      if(row.evento==='pendente')return <Collect key={row.id} row={row} reload={()=>{setMessage("Operação registrada. Consulte o relatório privado.");void load();}}/>;
+      if(['editar','cancelar','excluir','estornar','boleto','baixar_boleto','boleto_cancelado'].includes(row.evento.split('.')[1]))return <details className={style.summary} key={row.id}><summary>{dateTime(row.criadoEm)} · {row.evento.split('.')[1]} · {d.nome} · {money(d.valorCentavos)}</summary><p>{d.nomeAnterior} → {d.nome} · {d.vencimentoAntes?dateTime(d.vencimentoAntes)+' → '+dateTime(d.vencimento):d.referencia}</p><p>{d.email} · {d.autor} · {d.motivo}</p><p>Cota {d.cotaId} · Pagamento {d.pagamentoId} · Operação {row.id}</p></details>;
       const settlement=row.evento==='privado.quitacao';
       const title=settlement?'Quitação '+money(d.valorCentavos):d.dividaCentavos?'Venda a prazo '+money(d.valorCentavos):d.cotaId?d.quantidade+' cota(s) sem pagamento':money(d.valorCentavos);
       return <details className={style.summary} key={row.id}>
@@ -180,31 +186,46 @@ function Ledger({poolId,pendingOnly}:{poolId?:string;pendingOnly?:boolean}) {
   </section>;
 }
 
-function Collect({row,reload}:{row:Rec;reload:()=>void}) {
+export function Collect({row,reload}:{row:Rec;reload:()=>void}) {
   const d=row.payloadDepois;
   const [busy,setBusy]=useState(false),[error,setError]=useState('');
-  const [id]=useState(()=>crypto.randomUUID());
+  const [action,setAction]=useState('');
+  const [id,setId]=useState(()=>crypto.randomUUID());
+  const external=d.provedor && d.provedor!=='manual';
+  const actions=d.quitada?['estornar']:external?(d.provedor==='emitindo'?['boleto']:['baixar_boleto']):['quitar','editar',...(d.cancelado?[]:['boleto']),'cancelar','excluir'];
+  const labels:Record<string,string>={baixar_boleto:'Cancelar boleto',quitar:'Confirmar quitação',editar:'Editar nome ou vencimento',cancelar:'Cancelar venda',excluir:'Excluir da lista',estornar:'Estornar venda quitada',boleto:external?'Retomar emissão':'Emitir boleto Cora'};
+  const instructions:Record<string,string>={baixar_boleto:'Cancelar apenas o boleto na Cora. A venda e o débito continuarão ativos.',quitar:'Recebi integralmente e conferi o pagamento.',editar:'O CPF e a conta permanecem os mesmos. O titular autorizou a correção.',cancelar:'Reverter a venda, devolver a vaga e anular o débito.',excluir:'Reverter a venda e o débito, devolver a vaga e retirar das listas. O histórico será preservado.',estornar:'Já devolvi integralmente o valor fora da plataforma. Não gerar outro crédito.',boleto:'Autorizo a emissão de uma cobrança bancária real. Após emitir, aguarde a liquidação antes de alterar.'};
   async function receive(e:FormEvent<HTMLFormElement>){
     e.preventDefault();
-    if(busy)return;
+    if(busy||!actions.includes(action))return;
     const form=new FormData(e.currentTarget);
     setBusy(true);setError('');
     try {
-      await post('privado/quitar',{operacaoId:id,usuarioId:d.usuarioId,email:d.email,cotaId:d.cotaId,
-        valorCentavos:d.valorCentavos,forma:form.get('forma'),motivo:form.get('motivo'),confirmado:true});
+      await post(action==='quitar'?'privado/quitar':'privado/gerir',{operacaoId:id,usuarioId:d.usuarioId,email:d.email,cotaId:d.cotaId,
+        valorCentavos:d.valorCentavos,motivo:form.get('motivo'),confirmado:true,
+        ...(action==='quitar'?{forma:form.get('forma')}:{acao:action,titularAtual:d.nome,vencimentoAtual:d.vencimento,
+          titular:form.get('titular')||undefined,vencimento:form.get('vencimento')||undefined,devolvido:action==='estornar'?true:undefined})});
+      setAction('');setBusy(false);
       reload();
     } catch(e){setError(fail(e));setBusy(false);}
   }
-  return <details className={style.summary}>
-    <summary>{d.nome} · {money(d.valorCentavos)} · {Date.parse(d.vencimento)<Date.now()?'Em atraso':'Vence'} · {dateTime(d.vencimento)}</summary>
+  return <details open={row.expand||undefined} className={style.summary}>
+    <summary>{d.nome} · {money(d.valorCentavos)} · {d.quitada?'Quitada · vencimento':Date.parse(d.vencimento)<Date.now()?'Em atraso':'Vence'} · {dateTime(d.vencimento)}</summary>
     <p>{d.email} · {d.quantidade} cota(s) · {poolCode(d.bolaoId)} · {modalityNames[d.modalidade]} #{d.concurso}</p>
     <p>Cota {d.cotaId} · Pagamento {row.id}</p>
-    <form className={style.stack} onSubmit={receive}>
+    {d.boleto&&/^https:\/\//i.test(d.boleto)&&<a className="admin-button" href={d.boleto} rel="noopener noreferrer" target="_blank">Abrir boleto</a>}
+    {d.linha&&<p>{d.linha}</p>}
+    {external&&!d.quitada&&<p>Cobrança vinculada à Cora. A baixa depende da confirmação bancária.</p>}
+    <div className="admin-row-actions">{actions.map(a=><button type="button" disabled={busy} key={a} className="admin-button admin-button-small" onClick={()=>{setError('');setId(crypto.randomUUID());setAction(action===a?'':a)}}>{labels[a]}</button>)}</div>
+    {action&&<form key={action} className={style.stack} onSubmit={receive}>
+      {action==='editar'&&<><label className="admin-field">Nome completo do titular<input name="titular" defaultValue={d.nome} required maxLength={150}/></label>
+        <label className="admin-field">Novo vencimento (opcional)<input name="vencimento" type="date"/></label></>}
+      {action==='quitar'&&<>
       <label className="admin-field">Forma do recebimento<select name="forma" required><option value="">Selecione</option><option value="pix">Pix</option><option value="dinheiro">Dinheiro</option><option value="transferencia">Transferência</option></select></label>
-      <label className="admin-field">Referência do recebimento<input name="motivo" required minLength={5} maxLength={160}/></label>
-      <label className={style.check}><input type="checkbox" required/>Conferi e recebi {money(d.valorCentavos)} integralmente. Liberar novas compras.</label>
-      <button disabled={busy} className="admin-button admin-button-primary">Confirmar quitação</button>
+      </>}<label className="admin-field">{action==='quitar'?'Referência do recebimento':'Motivo privado'}<input name="motivo" required minLength={5} maxLength={160}/></label>
+      <label className={style.check}><input type="checkbox" required/>{instructions[action]} Valor de {money(d.valorCentavos)}.</label>
+      <button disabled={busy} className="admin-button admin-button-primary">{busy?'Aguarde…':'Confirmar · '+labels[action]}</button>
       {error&&<p role="alert">{error}</p>}
-    </form>
+    </form>}
   </details>;
 }

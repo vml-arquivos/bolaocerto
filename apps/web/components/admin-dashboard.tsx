@@ -78,7 +78,8 @@ function AdminDashboardContent({ testMode }: { testMode: boolean }) {
   const [busy, setBusy] = useState(false);
   const [toast, setToast] = useState<ToastState>(null);
   const [period, setPeriod] = useState('30d');
-  const [search, setSearch] = useState('');
+  const [search,setSearch]=useState(()=>view==='cotas'?(searchParams.get('busca')??''):'');
+  useEffect(()=>{if(view==='cotas'){setSearch(searchParams.get('busca')??'');setPage(1);setStatusFilter('');}},[view,searchParams]);
   const [statusFilter, setStatusFilter] = useState('');
   // Recebimentos: em ordem alfabética de quem comprou (ou os mais recentes primeiro, se preferir).
   const [paymentMethod,setPaymentMethod]=useState('');
@@ -136,7 +137,7 @@ function AdminDashboardContent({ testMode }: { testMode: boolean }) {
         setContests(result.items ?? []);
         if (!groupId) { const group = await fetch('/api/v1/grupos/bl-oficial').then((response) => response.ok ? response.json() : null).catch(() => null); setGroupId(group?.id ?? null); }
       }
-      if (view === 'visao-geral' || view === 'boloes') {
+      if ((view === 'visao-geral' && !quiet) || view === 'boloes') {
         // O assistente de bolão recebe os concursos da CAIXA e os de festa; os de festa só aparecem no seletor quando você os escolhe ou cria.
         const [contestPayload, festaPayload, group] = await Promise.all([fetchAdmin('/api/v1/admin/concursos?page=1&pageSize=100&status=aberto'), fetchAdmin('/api/v1/admin/concursos?page=1&pageSize=100&status=festas'), fetch('/api/v1/grupos/bl-oficial').then((response) => response.ok ? response.json() : null)]);
         setContests([...(contestPayload.items ?? []), ...(festaPayload.items ?? [])]);
@@ -163,7 +164,7 @@ function AdminDashboardContent({ testMode }: { testMode: boolean }) {
   useEffect(() => { setMonthFilter(''); }, [contestScope]);
   useEffect(() => { void load(); return () => { requestSequence.current++; }; }, [load]);
   useEffect(() => {
-    const refresh = () => { if (['visao-geral', 'boloes', 'cotas', 'pagamentos', 'recebimentos'].includes(view) && !busy && !editingPool && !attachFor && !showPoolForm && document.visibilityState === 'visible') void load(true); };
+    const refresh = () => { if (!document.querySelector('[role=dialog]') && ['visao-geral', 'boloes', 'cotas', 'pagamentos', 'recebimentos'].includes(view) && !busy && !editingPool && !attachFor && !showPoolForm && document.visibilityState === 'visible') void load(true); };
     const timer = window.setInterval(refresh, 15000);
     window.addEventListener('focus', refresh);
     return () => { clearInterval(timer); window.removeEventListener('focus', refresh); };

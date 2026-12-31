@@ -59,7 +59,7 @@ const groups = [
 
 /** Itens únicos entre os grupos: cada um abre um painel com abas (ver lib/admin-nav). */
 const hubItems = [
-  ['financeiro', 'Financeiro', 'FN'],
+  ['financeiro', 'Gestão financeira e fiscal', 'FN'],
   ['operacao', 'Operação', 'OP'],
 ] as const;
 

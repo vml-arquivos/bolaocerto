@@ -14,6 +14,7 @@ export const WALLET_KINDS = {
 } as const;
 
 export const KIND_LABELS: Record<string, string> = {
+  compra_prazo:'Compra a prazo',quitacao_prazo:'Quitação de compra',estorno_prazo:'Estorno de compra a prazo',
   cashback_indicacao: 'Cashback de indicação',
   credito_reembolso: 'Reembolso em crédito',
   credito_ajuste: 'Crédito do BL',

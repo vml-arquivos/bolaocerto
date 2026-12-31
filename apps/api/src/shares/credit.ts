@@ -9,6 +9,7 @@ export async function checkPurchase(tx:Prisma.TransactionClient, id:string) {
 }
 
 export function validUncollected(origin:string|undefined,paid:unknown,payment?:{status:string;valorBruto:unknown}|null) {
+  if(origin==='a_prazo')return payment?.status==='confirmado'&&Number(paid)>0&&Number(paid)===Number(payment.valorBruto);
   if (paid==null || Number(paid)!==0) return false;
-  return origin==='cortesia' ? !payment : origin==='a_prazo' && payment?.status==='pendente' && Number(payment.valorBruto)>0;
+  return origin==='cortesia' && !payment;
 }

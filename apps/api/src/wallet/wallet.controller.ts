@@ -1,4 +1,4 @@
-import { OwnerOperations, LookupDto, WalletAdjustDto, LedgerFilter, CreditDto, SettlementDto, GrantDto, privateWalletKinds } from './owner-operations';
+import { OwnerOperations, LookupDto, WalletAdjustDto, LedgerFilter, ManageCreditDto, CreditDto, SettlementDto, GrantDto, privateWalletKinds } from './owner-operations';
 import { isSuperAdmin } from '../admin/superadmin';
 import { BadRequestException, Body, Controller, Get, NotFoundException, Put, Post, Query, UseGuards } from '@nestjs/common';
 import { randomBytes } from 'crypto';
@@ -38,6 +38,7 @@ export class WalletController {
     ]);
     const sum = (kind: string) => totals.find((row) => row.tipo === kind)?._sum.valorCentavos ?? 0;
     return {
+      dividaCentavos:Math.max(0,-sum('compra_prazo')-sum('quitacao_prazo')-sum('estorno_prazo')),
       saldoCentavos: balance,
       saldo: balance / 100,
       cashbackPct: parseCashbackPct(setting?.valor),
@@ -86,7 +87,7 @@ export class WalletAdminController {
   async overview(@CurrentUser() actor:AuthUser,@Query('email') email?: string) {
     const privateView = isSuperAdmin(actor) && !actor.verComoPor && !actor.espelho;
     if (privateView) await this.ops.owner(actor);
-    const visible = privateView ? {} : { OR:[{ criadoPor:null }, {tipo:{notIn:[...privateWalletKinds]}}] };
+    const visible = privateView ? {} : {tipo:{notIn:privateWalletKinds}};
     const [setting, totals, recent] = await Promise.all([
       this.prisma.configuracaoSistema.findUnique({ where: { chave: CASHBACK_PCT_KEY }, select: { valor: true } }),
       this.prisma.carteiraMovimento.groupBy({ by: ['tipo'], _sum: { valorCentavos: true }, _count: { _all: true } }),
@@ -127,6 +128,10 @@ export class WalletAdminController {
   @Post('privado/prazo')
   credit(@Body() dto:CreditDto,@CurrentUser() actor:AuthUser) {
     return this.ops.grant(actor,Object.assign(new CreditDto(),dto));
+  }
+  @Post('privado/gerir')
+  manage(@Body() dto:ManageCreditDto,@CurrentUser() actor:AuthUser){
+    return this.ops.manage(actor,dto);
   }
   @Post('privado/quitar')
   settle(@Body() dto:SettlementDto,@CurrentUser() actor:AuthUser) {

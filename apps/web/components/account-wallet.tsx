@@ -7,7 +7,7 @@ import { authenticatedFetch } from '../lib/client-api';
 import { shortDate } from '../lib/domain';
 
 export type WalletData = {
-  saldoCentavos: number; saldo: number; cashbackPct: number; totalCashbackCentavos: number; totalUsadoCentavos: number;
+  dividaCentavos?:number; saldoCentavos: number; saldo: number; cashbackPct: number; totalCashbackCentavos: number; totalUsadoCentavos: number;
   movimentos: Array<{ id: string; tipo: string; nome: string; valorCentavos: number; descricao: string | null; em: string }>;
 };
 export type ReferralData = {
@@ -22,10 +22,11 @@ export function WalletTab({ wallet }: { wallet: WalletData | null }) {
   if (!wallet) return <div className="empty-state compact"><h3>Carteira indisponível</h3><p>Não deu para consultar agora. Tente de novo em instantes.</p></div>;
   return <div className="account-section wallet-tab">
     <article className="wallet-balance" aria-label="Saldo da carteira">
-      <small>Saldo disponível</small>
+      <small>Saldo líquido da carteira</small>
       <strong>{brl(wallet.saldoCentavos)}</strong>
       
-      <div className="wallet-actions"><Link className="button button-primary" href="/aplicativo">Usar em um bolão</Link><Link className="button button-secondary" href="/minha-conta?aba=indicar">Ganhar cashback</Link></div>
+      {!!wallet.dividaCentavos&&<p>Compras a prazo · −{brl(wallet.dividaCentavos)}. A quitação libera novas compras.</p>}
+      <div className="wallet-actions">{!wallet.dividaCentavos&&<Link className="button button-primary" href="/aplicativo">Usar em um bolão</Link>}<Link className="button button-secondary" href="/minha-conta?aba=indicar">Ganhar cashback</Link></div>
     </article>
     <div className="wallet-totals">
       <div><small>Cashback recebido</small><strong>{brl(wallet.totalCashbackCentavos)}</strong></div>

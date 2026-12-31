@@ -1,5 +1,7 @@
 'use client';
 
+import { useCanOpen } from '../staff-gate';
+import { LiveSales } from '../live-sales';
 import Link from 'next/link';
 import { useEffect, useState } from 'react';
 import { fetchAdmin, money, SectionHeading, Kpi, Panel } from './shared';
@@ -9,6 +11,7 @@ type NfseConfig = { modo?: string; pagamentosSemNota?: number; valorServicoSemNo
 
 /** Painel único do dinheiro: quanto entrou, o que é serviço (base da nota), o que é custo dos jogos e o que falta pagar. */
 export function FinanceView() {
+  const canOpen=useCanOpen();
   const [period, setPeriod] = useState('30d');
   const [kpis, setKpis] = useState<Kpis | null>(null);
   const [nfse, setNfse] = useState<NfseConfig | null>(null);
@@ -16,19 +19,30 @@ export function FinanceView() {
   useEffect(() => {
     let off = false;
     setError('');
-    void Promise.all([fetchAdmin(`/api/v1/admin/dashboard?periodo=${period}`), fetchAdmin('/api/v1/admin/nfse/configuracao').catch(() => null)])
-      .then(([dashboard, config]) => { if (!off) { setKpis((dashboard?.kpis ?? {}) as Kpis); setNfse(config as NfseConfig | null); } })
+    const refresh=()=>Promise.all([canOpen('visao-geral')?fetchAdmin(`/api/v1/admin/dashboard?periodo=${period}`):Promise.resolve(null), fetchAdmin('/api/v1/admin/nfse/configuracao').catch(() => null)])
+      .then(([dashboard, config]) => { if (!off) { setError('');setKpis(dashboard?dashboard.kpis as Kpis:null); setNfse(config as NfseConfig | null); } })
       .catch((failure) => { if (!off) setError(failure instanceof Error ? failure.message : 'Não foi possível carregar o painel financeiro.'); });
-    return () => { off = true; };
+    void refresh();
+    const timer=window.setInterval(()=>{if(!document.hidden)void refresh()},30000);
+    return () => { off = true; window.clearInterval(timer); };
   }, [period]);
   const num = (value: unknown) => Number(value ?? 0);
   const platform = num(kpis?.taxasAdministrativas) - num(kpis?.comissoesPendentes) - num(kpis?.comissoesPagas);
   return <>
-    <SectionHeading title="Painel financeiro" action={<select value={period} onChange={(event) => setPeriod(event.target.value)} aria-label="Período"><option value="hoje">Hoje</option><option value="7d">Últimos 7 dias</option><option value="30d">Últimos 30 dias</option><option value="mes">Este mês</option></select>} />
+    <SectionHeading title="Gestão financeira e fiscal" action={<select value={period} onChange={(event) => setPeriod(event.target.value)} aria-label="Período"><option value="hoje">Hoje</option><option value="7d">Últimos 7 dias</option><option value="30d">Últimos 30 dias</option><option value="mes">Este mês</option></select>} />
+    <nav className="admin-row-actions" aria-label="Atalhos financeiros">
+      {canOpen('cotas')&&<Link className="admin-button admin-button-primary" href="/admin?view=cotas">Central de contas</Link>}
+      {canOpen('notas-fiscais')&&<Link className="admin-button" href="/admin?view=notas-fiscais">Notas fiscais</Link>}
+      {canOpen('carteira')&&<Link className="admin-button" href="/admin?view=carteira">Carteiras e vendas a prazo</Link>}
+      {canOpen('relatorios')&&<Link className="admin-button" href="/admin?view=relatorios">Recibos, relatórios e PDFs</Link>}
+    </nav>
+    <LiveSales key={period} period={period}/>
     {error && <div className="form-message form-error" role="alert">{error}</div>}
     {kpis && <>
       <div className="admin-kpi-grid">
-        <Kpi label="Entrou (pago pelos clientes)" value={money(kpis.arrecadacao)} tone="green" />
+        <Kpi label="A receber das vendas do período" value={money(kpis.aReceberPrazo)} tone="blue" />
+        <Kpi label="Vendas do período sem dívida a prazo" value={money(num(kpis.arrecadacao)-num(kpis.aReceberPrazo))} tone="green" />
+        <Kpi label="Vendas confirmadas · inclui crédito BL"  value={money(kpis.arrecadacao)} tone="green" />
         <Kpi label="Custo dos jogos" value={money(kpis.custoJogos)} tone="blue" />
         <Kpi label="Taxa de administração" value={money(kpis.taxasAdministrativas)} tone="violet" />
         <Kpi label="Comissões a pagar" value={money(kpis.comissoesPendentes)} hint={`${money(kpis.comissoesPagas)} já pagas`} tone="amber" />
