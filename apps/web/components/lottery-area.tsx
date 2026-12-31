@@ -117,7 +117,7 @@ function PoolCard({ pool, lottery, onChanged, onTalk, notify }: { pool: Pool; lo
     </div>
 
     {pool.situacao === 'sem_numeros'
-      ? <p className="lot-note">A equipe do BL ainda vai definir os números deste bolão. Você recebe um aviso quando estiver pronto.</p>
+      ? <p className="lot-note">Aguarde o aviso da equipe com os números do bolão.</p>
       : <div className="lot-games">
         <ol>{pool.jogos.map((game) => <li key={game.ordem}><span className="lot-game-n">Jogo {game.ordem}</span><span className="lot-numbers">{game.numeros.map((n) => <b key={n}>{two(n)}</b>)}</span></li>)}</ol>
         <div className="lot-row"><button type="button" className="button button-secondary" onClick={() => void copy()}>{copied ? 'Copiado!' : 'Copiar números'}</button><button type="button" className="button button-secondary" onClick={() => printPool(pool, lottery)}>Imprimir</button><button type="button" className="button button-ghost" onClick={() => onTalk(pool)}>Falar com a equipe</button></div>
@@ -127,7 +127,7 @@ function PoolCard({ pool, lottery, onChanged, onTalk, notify }: { pool: Pool; lo
 
     {!registered && pool.situacao !== 'sem_numeros' && <form className="lot-upload" onSubmit={(event) => void upload(event)}>
       <strong>1. Enviar o comprovante</strong>
-      <p>Tire a foto do bilhete ou envie o PDF. Ele vai direto para o bolão e para cada pessoa que comprou cota.</p>
+      <p>Envie a foto ou o PDF do bilhete. Todos os cotistas do bolão recebem o arquivo.</p>
       <div className="lot-row">
         <select value={kind} onChange={(event) => setKind(event.target.value === 'jogos_registrados' ? 'jogos_registrados' : 'comprovante_aposta')} aria-label="Tipo do arquivo"><option value="comprovante_aposta">Comprovante do jogo</option><option value="jogos_registrados">Lista de jogos registrados</option></select>
         <input ref={input} type="file" accept="image/*,application/pdf" onChange={(event) => setFile(event.target.files?.[0] ?? null)} aria-label="Arquivo do comprovante" />
@@ -175,7 +175,7 @@ function Messages({ pools, preset, onRead, notify }: { pools: Pool[]; preset: Po
 
   return <section className="lot-chat">
     <div className="lot-chat-list" aria-live="polite">
-      {items === null ? <p className="lot-note">Carregando…</p> : items.length === 0 ? <p className="lot-note">Nenhuma mensagem ainda. Escreva para a equipe do BL quando precisar.</p>
+      {items === null ? <p className="lot-note">Carregando…</p> : items.length === 0 ? <p className="lot-note">Ainda não há mensagens.</p>
         : items.map((item) => <div key={item.id} className={`lot-bubble${item.daEquipe ? '' : ' is-mine'}`}>
           <small>{item.daEquipe ? `Equipe BL · ${item.autor}` : 'Você'} · {when(item.criadoEm)}</small>
           {item.bolao && <em>{item.bolao.titulo}</em>}
@@ -242,7 +242,7 @@ export function LotteryArea() {
       {toast && <div className={`form-message ${toast.ok ? 'form-success' : 'form-error'}`} role="status">{toast.text}</div>}
       {tab === 'jogos' && <>
         <div className="lot-heading"><h1>Jogos para registrar</h1><p>Registre na CAIXA, envie o comprovante e conclua. Cada cotista recebe o comprovante na hora.</p></div>
-        {pending === null ? <p className="lot-note">Carregando…</p> : pending.length === 0 ? <div className="lot-empty"><strong>Nenhum jogo para registrar agora.</strong><p>Quando a equipe do BL enviar um bolão, ele aparece aqui e você recebe um aviso.</p></div>
+        {pending === null ? <p className="lot-note">Carregando…</p> : pending.length === 0 ? <div className="lot-empty"><strong>Nenhum jogo para registrar agora.</strong><p>Você receberá um aviso quando houver um novo bolão.</p></div>
           : <div className="lot-list">{pending.map((pool) => <PoolCard key={pool.id} pool={pool} lottery={me} onChanged={refresh} onTalk={openTalk} notify={notify} />)}</div>}
       </>}
       {tab === 'registrados' && <>

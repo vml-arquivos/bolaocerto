@@ -40,8 +40,18 @@ type Routine = { id: keyof typeof names; estado: keyof typeof states; intervaloM
   ultimaExecucao: string | null; ultimoSucesso: string | null; erros: number };
 type Data = { rotinas?: Routine[]; atualizadoEm: string; items: Rec[] };
 
+function byCutoff(a: Rec, b: Rec) {
+  const time = (value: unknown) => {
+    const ms = Date.parse(String(value));
+    return Number.isFinite(ms) ? ms : Number.MAX_SAFE_INTEGER;
+  };
+  return time(a.corte) - time(b.corte);
+}
+
 export function PendingView({ compact = false, assistant=false }: { compact?: boolean;assistant?:boolean }) {
   const [question,ask]=useState(''),[submitted,submit]=useState('');
+  const [order, setOrder] = useState('owner');
+  const firstTask = useRef<HTMLElement>(null);
   const [mine, setMine] = useState(false);
   const can = useCanOpen();
   const owner = useStaffId();
@@ -82,8 +92,9 @@ export function PendingView({ compact = false, assistant=false }: { compact?: bo
       document.removeEventListener('visibilitychange', check);
     };
   }, [load]);
-  useEffect(() => show(20), [term, scope, category, priority, mine]);
+  useEffect(() => show(20), [term, scope, category, priority, mine, order]);
   const reset = () => {
+    setOrder('owner');
     setMine(false);
     search('');
     setScope('todos');
@@ -151,6 +162,18 @@ export function PendingView({ compact = false, assistant=false }: { compact?: bo
   const response=submitted?answerQuestion(allJobs,submitted):null;
   const themed = (mine ? own : jobs).filter((j) => !category || j.key === category);
   const visible = themed.filter((j) => priority < 0 || priority === j.priority);
+  // Sort only the filtered copy. The dashboard and assistant keep their original order.
+  if (order === 'priority') visible.sort((a,b) => a.priority - b.priority || byCutoff(a.p,b.p));
+  if (order === 'cutoff') visible.sort((a,b) => byCutoff(a.p,b.p) || a.priority - b.priority);
+  const poolCount = new Set(visible.map(j => j.p.id)).size;
+  const routineRows = routines.map(r => (
+    <div key={r.id} className={alerts.includes(r) ? css.problem : undefined}>
+      <strong>{names[r.id]} · {states[r.estado]}</strong>
+      <div>A cada {r.intervaloMin} min · Última execução {dateTime(r.ultimaExecucao)}
+        {r.erros > 0 && ' · Itens com erro na última execução ' + r.erros}</div>
+      <small>Último sucesso {dateTime(r.ultimoSucesso)} (Brasília)</small>
+    </div>
+  ));
   const canSheet =
     can('controle') && ['relatorios', 'financeiro', 'notas-fiscais', 'comissoes'].some((k) => can(k));
   return (
@@ -169,7 +192,7 @@ export function PendingView({ compact = false, assistant=false }: { compact?: bo
       )}
       {data&&<section className={css.panel} aria-label="Central de inconsistências">
         <h2>Central de inconsistências</h2>
-        <p>Equipe · {affected} {affected===1?'bolão com pendências':'bolões com pendências'} · {critical.size} {critical.size===1?'crítico':'críticos'}. Contagem por bolão no escopo e busca atuais, antes dos filtros de responsável, assunto e prioridade.</p>
+        <p>Equipe · {affected} {affected===1?'bolão com pendências':'bolões com pendências'} · {critical.size} {critical.size===1?'crítico':'críticos'}. Considera apenas a busca e o tipo de cadastro.</p>
         <div className={css.bar}>
           <button type="button" onClick={()=>{setMine(false);setCategory('');setPriority(0)}}>{critical.size===1?'Ver crítico':'Ver críticos'} · {critical.size}</button>
           {actions.filter(([k])=>['ocupacao','capacidade','rateio','transferencia','duplicidade','divergencias','registro','visibilidade'].includes(k)).map(([k,title])=>{
@@ -181,35 +204,32 @@ export function PendingView({ compact = false, assistant=false }: { compact?: bo
       </section>}
       {routines.length > 0 && (
         <section className={css.panel} aria-label="Rotinas automáticas">
-          <h2>Rotinas automáticas</h2>
-          {routines.map(r => (
-            <div key={r.id} className={alerts.includes(r) ? css.problem : undefined}>
-              <strong>{names[r.id]} · {states[r.estado]}</strong>
-              <div>Intervalo de {r.intervaloMin} min · Última execução {dateTime(r.ultimaExecucao)}
-                {r.erros > 0 && ' · Itens com erro na última execução ' + r.erros}</div>
-              <small>Último sucesso {dateTime(r.ultimoSucesso)} (Brasília)</small>
-            </div>
-          ))}
+          {routines.every(r => r.estado === 'normal' && !r.erros) ? (
+            <details className={css.fold}>
+              <summary>Rotinas automáticas · Em dia</summary>
+              {routineRows}
+            </details>
+          ) : <><h2>Rotinas automáticas</h2>{routineRows}</>}
           {warning && <p role="alert">Acione a equipe técnica para verificar a configuração e os logs da API.
             Confira o pagamento no provedor antes de liberar cotas ou dar baixa.</p>}
         </section>
       )}
       {data && (
         <section className={css.panel} aria-label="Pendências da equipe">
-          <h2>O que fazer agora</h2>
+          <h2>Fila de tarefas</h2>
           <details style={{marginBlock:12}}>
             <summary style={{cursor:'pointer'}}><strong>Assistente de pendências</strong> · Consultar por assunto ou concurso</summary>
-            <p>Consulta local em toda a equipe, incluindo testes e arquivados. Use um assunto por pergunta. A lista abaixo mantém seus filtros.</p>
+            <p>Consulte um assunto por vez. A busca inclui toda a equipe, testes e arquivados, sem alterar os filtros.</p>
             <form className={css.tools} onSubmit={e=>{e.preventDefault();submit(question.trim())}}>
               <input type="search" aria-label="Perguntar sobre pendências" placeholder="Quais as pendências do concurso 3100?" maxLength={120} value={question} onChange={e=>{ask(e.target.value);submit('')}}/>
               <button className="admin-button" disabled={!question.trim()}>Consultar</button>
             </form>
             <div className={css.bar}>{['O que é urgente?','Minhas pendências','Comprovantes restritos','Conflitos de horários','Sem registro'].map(q=>
               <button type="button" key={q} onClick={()=>{ask(q);submit(q)}}>{q}</button>)}</div>
-            {submitted && !response && <p role="status">Não reconheci um filtro seguro. Escolha uma das perguntas acima ou informe o número do concurso.</p>}
+            {submitted && !response && <p role="status">Escolha uma sugestão ou informe o número do concurso.</p>}
             {response && <div className={css.panel} role="status">
               <small>{response.query.mine?'Minhas':'Equipe'} · {response.query.urgent?'Urgentes':'Todas as prioridades'} · {actions.find(([k])=>k===response.query.key)?.[1]??'Todos os assuntos'}{response.query.contest?' · Concurso '+response.query.contest:''}</small>
-              <p><strong>{response.found.length} tarefa(s) em {response.pools} bolão(ões)</strong> · {response.paid} com cotas pagas · {dateTime(data?.atualizadoEm)}</p>
+              <p><strong>{response.found.length} {response.found.length===1?'tarefa':'tarefas'} em {response.pools} {response.pools===1?'bolão':'bolões'}</strong> · {response.paid} com cotas pagas · {dateTime(data?.atualizadoEm)}</p>
               {response.found.slice(0,5).map(({p,key,label})=><article key={p.id+key} className={css.result}>
                 <div><strong>{poolCode(p.id)} · #{p.concurso} · {label}</strong>
                 <small>{p.responsavel}{p.teste?' · Teste':''}{p.arquivado?' · Arquivado':''}</small>
@@ -243,12 +263,7 @@ export function PendingView({ compact = false, assistant=false }: { compact?: bo
               Minhas pendências <b>{own.length}</b>
             </button>
           </div>
-          <small>Os bolões criados por você aparecem primeiro. A equipe também pode acompanhar e ajudar.</small>
-          <p>
-            Uma tarefa por assunto e bolão. A lista é recalculada após as correções, a cada 5 minutos ou ao
-            atualizar.
-          </p>
-          <small>Última consulta em {dateTime(data.atualizadoEm)} · Horário de Brasília</small>
+          <small>Consulta de {dateTime(data.atualizadoEm)} (Brasília) · Atualização a cada 5 min</small>
           <div className={css.tools}>
             <input
               type="search"
@@ -292,12 +307,23 @@ export function PendingView({ compact = false, assistant=false }: { compact?: bo
               </button>
             ))}
           </div>
-          <p role="status">
-            {visible.length
-              ? visible.length + ' pendência(s) em ' + new Set(visible.map((j) => j.p.id)).size + ' bolão(ões)'
-              : 'Nenhuma pendência nesta seleção.'}
-          </p>
-          {visible.slice(0, limit).map(({ p, key, label, priority: level }) => {
+          <div className={css.tools}>
+            <select aria-label="Ordenar tarefas" value={order} onChange={e => setOrder(e.target.value)}>
+              <option value="owner">Minhas primeiro</option>
+              <option value="priority">Maior prioridade</option>
+              <option value="cutoff">Menor prazo do bolão</option>
+            </select>
+            <p role="status">
+              {visible.length
+                ? visible.length + (visible.length === 1 ? ' tarefa em ' : ' tarefas em ') + poolCount + (poolCount === 1 ? ' bolão' : ' bolões')
+                : 'Nenhuma pendência nesta seleção.'}
+            </p>
+            {visible.length > 0 && <button type="button" className="admin-button" onClick={() => {
+              firstTask.current?.focus({preventScroll:true});
+              firstTask.current?.scrollIntoView({block:'start'});
+            }}>Ir à primeira tarefa</button>}
+          </div>
+          {visible.slice(0, limit).map(({ p, key, label, priority: level }, index) => {
             const target =
               key === 'horario' || key === 'hora'
                 ? 'concursos'
@@ -322,7 +348,7 @@ export function PendingView({ compact = false, assistant=false }: { compact?: bo
               cotas: 'Cotas',
             };
             return (
-              <article key={p.id + key} className={css.result}>
+              <article key={p.id + key} className={css.result} tabIndex={-1} ref={index === 0 ? firstTask : undefined} aria-label={label + " · " + poolCode(p.id)}>
                 <div>
                   <strong className={css.priority} data-level={level}>
                     {levels[level]}
@@ -331,7 +357,7 @@ export function PendingView({ compact = false, assistant=false }: { compact?: bo
                   <small>
                     <b>
                       {p.minha
-                        ? 'Sua pendência · Você criou este bolão'
+                        ? 'Responsável · Você'
                         : 'Responsável · ' + (p.responsavel || 'Equipe administrativa')}
                     </b>
                   </small>

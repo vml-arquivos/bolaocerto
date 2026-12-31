@@ -122,13 +122,13 @@ export function DashboardInsights({ period }: { period: string }) {
       <article className="dvz-tile"><span>Vendido no período</span><strong>{brlShort(data.totais.valor)}</strong><small>{data.totais.cotas} cotas em {data.totais.vendas} vendas</small></article>
       <article className="dvz-tile"><span>Ticket médio</span><strong>{brl(data.totais.ticketMedio)}</strong><small>por venda</small></article>
       <article className="dvz-tile"><span>Sua taxa</span><strong>{brlShort(data.totais.taxa)}</strong><small>comissões: {brl(data.totais.comissao)}</small></article>
-      <article className="dvz-tile"><span>Conversão</span><strong>{conversion}%</strong><small>das reservas viraram pagamento</small></article>
+      <article className="dvz-tile"><span>Conversão</span><strong>{conversion}%</strong><small>das reservas foram pagas</small></article>
       <article className="dvz-tile"><span>Clientes</span><strong>{data.totais.clientes}</strong><small>{data.clientes.recorrentes} voltaram a comprar</small></article>
     </div>
 
     <section className="dvz-card dvz-span-2"><header><h3>Vendas por dia</h3><small>{data.melhorDia ? `Melhor dia: ${dayLabel(data.melhorDia.data)} · ${brl(data.melhorDia.valor)}` : 'Sem vendas no período'}</small></header><SalesChart serie={data.serie} /></section>
 
-    <section className="dvz-card"><header><h3>De onde vêm as vendas</h3><small>valor vendido</small></header><Donut a={{ label: 'Pelos afiliados', value: data.origem.afiliado.valor }} b={{ label: 'Venda direta', value: data.origem.direta.valor }} /></section>
+    <section className="dvz-card"><header><h3>Origem das vendas</h3><small>valor vendido</small></header><Donut a={{ label: 'Pelos afiliados', value: data.origem.afiliado.valor }} b={{ label: 'Venda direta', value: data.origem.direta.valor }} /></section>
 
     <section className="dvz-card"><header><h3>Funil de pagamento</h3><small>reservas criadas no período</small></header>
       <ul className="dvz-funnel">
@@ -141,7 +141,7 @@ export function DashboardInsights({ period }: { period: string }) {
 
     <section className="dvz-card"><header><h3>Por modalidade</h3><small>valor vendido</small></header><BarList rows={modalityRows} empty="Sem vendas no período." /></section>
 
-    <section className="dvz-card"><header><h3>Bolões que mais venderam</h3><small>top 5</small></header><BarList rows={poolRows} empty="Sem vendas no período." /></section>
+    <section className="dvz-card"><header><h3>Bolões mais vendidos</h3><small>top 5</small></header><BarList rows={poolRows} empty="Sem vendas no período." /></section>
 
     <section className="dvz-card dvz-span-2"><header><h3>Horário das vendas</h3><small>{data.melhorHora !== null ? `Pico às ${String(data.melhorHora).padStart(2, '0')}h` : 'cotas vendidas por hora'}</small></header><Columns values={data.porHora} labels={data.porHora.map((_, h) => `${String(h).padStart(2, '0')}h`)} every={3} unit="cotas" /></section>
 

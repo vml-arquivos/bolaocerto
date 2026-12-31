@@ -131,3 +131,9 @@
 .callout small,.callout b{font-size:.82rem}
 .callout:hover,.callout:focus-visible{outline:2px solid currentColor;outline-offset:2px}
 @media(max-width:540px){.callout{gap:8px;padding:9px}.callout>b{max-width:86px}}
+
+.fold summary {cursor:pointer;font-weight:700;padding:4px 0}
+.fold[open] summary {margin-bottom:10px}
+.result[tabindex] {scroll-margin-block-start:90px}
+.result[tabindex]:focus,.fold summary:focus-visible {outline:3px solid #3478df;outline-offset:3px;border-radius:6px}
+.tools select {max-width:100%;min-width:0}
