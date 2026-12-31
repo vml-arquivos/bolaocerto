@@ -1,3 +1,4 @@
+import { CreditPrivacyInterceptor } from './access/credit-privacy.interceptor';
 import { Module } from '@nestjs/common';
 import { ConfigModule } from '@nestjs/config';
 import { ActionLogInterceptor } from './common/action-log.interceptor';
@@ -70,6 +71,6 @@ import { HealthController } from './health.controller';
     ContractsModule,
   ],
   controllers: [HealthController],
-  providers: [{provide: APP_INTERCEPTOR, useClass: ActionLogInterceptor}, { provide: APP_FILTER, useClass: AllExceptionsFilter }],
+  providers: [{provide: APP_INTERCEPTOR,useClass:CreditPrivacyInterceptor},{provide: APP_INTERCEPTOR, useClass: ActionLogInterceptor}, { provide: APP_FILTER, useClass: AllExceptionsFilter }],
 })
 export class AppModule {}

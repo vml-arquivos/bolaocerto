@@ -243,3 +243,14 @@ it('registra a geração da ficha no bolão somente quando existe arquivo',async
  await reports.poolSheet(pool.id,{formato:'csv'},admin);
  expect(audit.record).toHaveBeenCalledWith(expect.anything(),expect.objectContaining({entidadeId:pool.id,evento:'bolao.ficha_gerada',atorId:admin.id}));
 });
+
+describe('Privacidade das exportações de vendas a prazo',()=>{
+ it.each(['pdf','xlsx','csv'] as const)('preserva venda sem revelar dívida na prévia %s',async formato=>{
+  const p=paymentRow({origem:'a_prazo',formaBaixa:'credito_bl',vencimentoEm:new Date(),observacao:'segredo da cobrança'});
+  const db={pagamento:{findMany:jest.fn().mockResolvedValue([{...p,cota:{...p.cota,origemVenda:'a_prazo'}}])}};
+  const service=new ReportsService(db as never,{record:jest.fn()} as never);
+  const result=await service.payments({formato,previa:'1'},{...admin,papel:'operacao'}) as any;
+  expect(result.sections[0].rows[0].valorBruto).toBe(100);
+  expect(JSON.stringify(result)).not.toMatch(/a receber|segredo da cobrança|inv_1|credito_bl|a_prazo/i);
+ });
+});

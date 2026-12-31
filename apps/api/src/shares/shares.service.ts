@@ -1,3 +1,4 @@
+import {creditAccess} from '../access/credit-access';
 import { checkPurchase } from './credit';
 import { saleDeadline,paymentLimit } from '../pools/deadline';
 import { cancellationInfo } from '../payments/cancellation-rules';
@@ -188,7 +189,11 @@ export class SharesService {
     if (!share) throw new NotFoundException('Cota não encontrada.');
     if (share.compradorId !== user.id && !['admin', 'operacao'].includes(user.papel)) throw new ForbiddenException('A cota não pertence ao usuário autenticado.');
     if (!share.pagamento || share.pagamento.status !== StatusPagamento.confirmado) throw new ConflictException('O recibo fica disponível assim que o pagamento for confirmado.');
-    return buildReceiptData(share as never);
+    const receipt=buildReceiptData(share as never);
+    if(share.pagamento.origem==='a_prazo'&&share.compradorId!==user.id&&!await creditAccess(this.prisma,user,'ver-recebiveis')){
+      receipt.pagamento={...receipt.pagamento,metodo:'manual',metodoNome:'Venda confirmada',origem:'venda_bl',idCobranca:null};
+    }
+    return receipt;
   }
 
   async getReceiptPdf(id: string, user: AuthUser): Promise<{ filename: string; buffer: Buffer }> {

@@ -1,3 +1,4 @@
+import { creditAccess } from '../access/credit-access';
 import { buyerName, collectCredit, creditMovement } from './credit-sale';
 import { PaymentsService } from '../payments/payments.service';
 import { Optional } from '@nestjs/common';
@@ -92,13 +93,22 @@ export class OwnerOperations {
     return row;
   }
 
+  private async seller(actor:AuthUser) {
+    if(isSuperAdmin(actor))return this.owner(actor);
+    if(!await creditAccess(this.db,actor,'vender-prazo'))throw new ForbiddenException();
+    const current=await this.db.usuario.findUnique({where:{id:actor.id},select:personFields});
+    if(!current||current.desativadoEm||current.papel!==actor.papel)throw new ForbiddenException();
+    return current;
+  }
+
   async lookup(actor: AuthUser, dto: LookupDto) {
-    const owner = await this.owner(actor);
+    const owner = dto.bolaoId ? await this.seller(actor) : await this.owner(actor);
     const person = dto.email ? await this.db.usuario.findUnique({
       where:{email:dto.email.toLowerCase().trim()},select:personFields,
     }) : owner;
     if (!person || person.desativadoEm) throw new NotFoundException('Conta ativa não encontrada.');
-    const saldoCentavos = await walletBalance(this.db, person.id);
+    if(!isSuperAdmin(actor)&&person.papel!=='cotista')throw new ForbiddenException('A venda delegada exige um cotista.');
+    const saldoCentavos = isSuperAdmin(actor)?await walletBalance(this.db, person.id):undefined;
     const conta = {id:person.id,nome:person.nome,email:person.email,propria:person.id===actor.id,saldoCentavos};
     if (!dto.bolaoId) return {conta};
     const pool = await this.db.bolao.findUnique({where:{id:dto.bolaoId},include:{concurso:{include:{resultado:true}}}});
@@ -122,7 +132,10 @@ export class OwnerOperations {
     if (!person || person.desativadoEm || person.email.toLowerCase()!==dto.email.toLowerCase().trim())
       throw new ConflictException('A conta mudou ou está indisponível. Confira novamente.');
     const current = await tx.usuario.findUnique({where:{id:actor.id},select:personFields});
-    if (!current || current.desativadoEm || !isSuperAdmin(current)) throw new ForbiddenException();
+    if (!current || current.desativadoEm || current.papel!==actor.papel) throw new ForbiddenException();
+    if(!isSuperAdmin(current)||!isSuperAdmin(actor)){
+      if(!(dto instanceof CreditDto)||person.papel!=='cotista'||!await creditAccess(tx,actor,'vender-prazo'))throw new ForbiddenException();
+    }
     return {person,base:{autor:current.nome,autorEmail:current.email,usuarioId:person.id,
       nome:person.nome,email:person.email,motivo:dto.motivo.trim()}};
   }
@@ -155,8 +168,8 @@ export class OwnerOperations {
   }
 
   async grant(actor:AuthUser,dto:GrantDto) {
-    await this.owner(actor);
     const credit=dto instanceof CreditDto ? dto : null;
+    if(credit)await this.seller(actor);else await this.owner(actor);
     const doc=approvedDocument('participacao');
     if (!dto.aceiteTermoConfirmado || dto.termoMandatoHash!==doc.hash)
       throw new ConflictException('Confira a versão atual do termo e o aceite do participante.');
@@ -319,12 +332,19 @@ export class OwnerOperations {
   }
 
   async ledger(actor:AuthUser,filter:LedgerFilter) {
-    await this.owner(actor);
+    const delegated=!isSuperAdmin(actor);
+    if(delegated){
+      if(filter.tipo!=='pendente'||!await creditAccess(this.db,actor,'ver-recebiveis'))throw new ForbiddenException();
+    }else await this.owner(actor);
     if(filter.tipo==='pendente'||filter.tipo==='quitadas'){
       const rows=await this.db.pagamento.findMany({where:{origem:'a_prazo',status:'confirmado',cota:{
         origemVenda:filter.tipo==='quitadas'?'prazo_quitado':'a_prazo',bolaoId:filter.bolaoId,comprador:filter.email?{email:filter.email.toLowerCase()}:undefined}},
         include:{cota:{include:{comprador:{select:personFields},bolao:{select:{concurso:true}}}}},
         orderBy:[{vencimentoEm:'asc'},{id:'asc'}],take:51,...(filter.cursor?{cursor:{id:filter.cursor},skip:1}:{})});
+      if(delegated)return {items:rows.slice(0,50).map(p=>({id:p.id,criadoEm:p.criadoEm,evento:'consulta',payloadDepois:{
+        nome:p.cota.titularNome,bolaoId:p.cota.bolaoId,quantidade:p.cota.quantidade,concurso:p.cota.bolao.concurso.numeroConcurso,
+        vencimento:p.vencimentoEm,valorCentavos:p.valorBruto.times(100).toNumber()
+      }})),cursor:rows.length>50?rows[49]!.id:null};
       return {items:rows.slice(0,50).map(p=>({id:p.id,criadoEm:p.criadoEm,evento:'pendente',payloadDepois:{
         nome:p.cota.titularNome,quitada:filter.tipo==='quitadas',cancelado:p.observacao==='boleto_cancelado',boleto:p.boletoUrl,linha:p.linhaDigitavel,provedor:p.pspProvedor,email:p.cota.comprador.email,usuarioId:p.cota.compradorId,bolaoId:p.cota.bolaoId,
         cotaId:p.cotaId,quantidade:p.cota.quantidade,concurso:p.cota.bolao.concurso.numeroConcurso,

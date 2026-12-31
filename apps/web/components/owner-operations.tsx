@@ -3,7 +3,7 @@
 import { useEffect, useRef, useState, type FormEvent } from 'react';
 import { AdminDrawer } from './admin-drawer';
 import { api, brl, dateTime, modalityNames, type Rec } from './admin-ui';
-import { useIsSuperAdmin } from './staff-gate';
+import { useCanOpen, useIsSuperAdmin } from './staff-gate';
 import { ownerCents } from '../lib/owner-amount';
 import { poolCode } from '../lib/pool-code';
 import style from './owner-operations.module.css';
@@ -17,16 +17,20 @@ type Props = {poolId?:string; unitPrice?:number; onClose:()=>void; onChanged:()=
 
 export function OwnerOperations(props:Props) {
   const owner = useIsSuperAdmin();
-  return owner ? <OwnerPanel {...props}/> : null;
+  const can=useCanOpen();
+  const permitted=props.poolId&&!props.reportOnly?can('vender-prazo')&&can('boloes'):props.pendingOnly&&props.reportOnly&&can('ver-recebiveis');
+  return owner||permitted ? <OwnerPanel {...props}/> : null;
 }
 function OwnerPanel({poolId,unitPrice,onClose,onChanged,reportOnly,pendingOnly}:Props) {
+  const owner=useIsSuperAdmin();
+  const seeDebt=useCanOpen()('ver-recebiveis');
   const [report,setReport]=useState(!!reportOnly);
-  const [self,setSelf]=useState(Boolean(poolId));
+  const [self,setSelf]=useState(owner&&Boolean(poolId));
   const [email,setEmail]=useState('');
   const [amount,setAmount]=useState(poolId?'1':'');
   const [holder,setHolder]=useState('');
   const generic=(s:string)=>!s?.trim()||/^(administrador|admin|superadmin|super admin|bolão livre|sistema|sem nome|cotista|cliente)( |$)/i.test(s.trim());
-  const [credit,setCredit]=useState(false);
+  const [credit,setCredit]=useState(!owner&&Boolean(poolId));
   const [due,setDue]=useState('');
   const [kind,setKind]=useState('bonus');
   const [reason,setReason]=useState('');
@@ -77,23 +81,23 @@ function OwnerPanel({poolId,unitPrice,onClose,onChanged,reportOnly,pendingOnly}:
     } catch(e){setError(fail(e));setConfirmed(false);} finally{sending.current=false;setBusy(false);}
   }
   function close(){ if(busy)return;onClose();if(done)onChanged(); }
-  return <AdminDrawer title={pendingOnly?'Vendas a receber':report?'Relatório privado':poolId?'Cortesia ou venda a prazo':'Ajustar carteira'}
-    subtitle={'Superadmin'+(poolId?' · '+poolCode(poolId):'')} onClose={close}>
+  return <AdminDrawer title={pendingOnly?'Vendas a receber':report?'Relatório privado':poolId?(owner?'Cortesia ou venda a prazo':'Venda a prazo'):'Ajustar carteira'}
+    subtitle={(owner?'Superadmin':'Equipe')+(poolId?' · '+poolCode(poolId):'')} onClose={close}>
     <div className={style.box}>
-      {!reportOnly && <button type="button" className="admin-button" disabled={busy} onClick={()=>{setReport(!report);reset();}}>
+      {owner&&!reportOnly && <button type="button" className="admin-button" disabled={busy} onClick={()=>{setReport(!report);reset();}}>
         {report?'Voltar à operação':'Ver relatório privado'}</button>}
       {report ? <Ledger poolId={poolId} pendingOnly={pendingOnly}/> : done ? <section role="status" className={style.summary}>
         <strong>{poolId ? done.quantidade+(credit?' cota(s) a prazo para ':' cota(s) concedida(s) a ')+done.cliente : 'Novo saldo de '+done.cliente+' · '+money(done.saldoCentavos)}</strong>
-        {credit&&done.valorCentavos>0&&<strong>Venda registrada no financeiro · {money(done.valorCentavos)} a receber</strong>}
+        {credit&&done.valorCentavos>0&&<strong>Venda registrada no financeiro · {money(done.valorCentavos)}{seeDebt?' a receber':''}</strong>}
         {done.cotaId && <span>Cota · {done.cotaId}</span>}<small>Operação · {done.operacaoId}</small>
         <button type="button" className="admin-button" onClick={close}>Concluir</button>
       </section> : !preview ? <form className={style.stack} onSubmit={review}>
         <p>{credit?'A venda entra no financeiro do BL e gera um débito na carteira do titular. A dívida impede novas compras até a quitação integral, mesmo após o vencimento.':poolId?'A participação ocupa vagas e entra na apuração. Não gera cobrança, receita ou comissão.':'O ajuste movimenta crédito interno do BL. Não transfere dinheiro para uma conta bancária.'}</p>
         <fieldset disabled={busy} className={style.stack}>
           <legend>Quem recebe o lançamento?</legend>
-          <div className="admin-row-actions">{[true,false].map(v=><button key={String(v)} type="button" aria-pressed={self===v}
+          <div className="admin-row-actions">{(owner?[true,false]:[false]).map(v=><button key={String(v)} type="button" aria-pressed={self===v}
             className={'admin-button'+(self===v?' admin-button-primary':'')} onClick={()=>setSelf(v)}>{v?'Minha conta':'Outra pessoa'}</button>)}</div>
-          {poolId&&<label className="admin-field">Modalidade de lançamento<select value={credit?'prazo':'cortesia'} onChange={e=>setCredit(e.target.value==='prazo')}>
+          {owner&&poolId&&<label className="admin-field">Modalidade de lançamento<select value={credit?'prazo':'cortesia'} onChange={e=>setCredit(e.target.value==='prazo')}>
             <option value="cortesia">Cortesia sem cobrança</option><option value="prazo">Venda a prazo</option></select></label>}
           {credit&&<label className="admin-field">Vencimento (Brasília)<input required type="date" value={due} onChange={e=>setDue(e.target.value)}/></label>}
           {!self && <label className="admin-field">E-mail da conta<input type="email" required maxLength={180} autoComplete="off" value={email} onChange={e=>setEmail(e.target.value)}/></label>}
@@ -101,7 +105,7 @@ function OwnerPanel({poolId,unitPrice,onClose,onChanged,reportOnly,pendingOnly}:
             <option value="bonus">Adicionar crédito</option><option value="desconto">Retirar crédito</option><option value="reembolso">Reembolso em crédito</option></select></label>}
           <label className="admin-field">{poolId?'Quantidade de cotas':'Valor em reais'}<input required inputMode={poolId?'numeric':'decimal'} placeholder={poolId?'2':'50,00'} value={amount} onChange={e=>setAmount(e.target.value)}/></label>
           {credit&&<output aria-live="polite">{/^\d{1,4}$/.test(amount)&&qty>=1&&qty<=1000&&unitCents>0
-            ? <strong>{qty} × {money(unitCents)} = {money(saleCents)} a receber</strong>
+            ? <strong>{qty} × {money(unitCents)} = {money(saleCents)}{seeDebt?' a receber':''}</strong>
             : 'Confira a quantidade e o preço da cota.'}</output>}
           <label className="admin-field">Motivo privado<textarea required minLength={5} maxLength={160} value={reason} onChange={e=>setReason(e.target.value)}/></label>
           <button className="admin-button admin-button-primary" disabled={busy}>{busy?'Consultando…':'Conferir dados'}</button>
@@ -111,11 +115,11 @@ function OwnerPanel({poolId,unitPrice,onClose,onChanged,reportOnly,pendingOnly}:
           <strong>{poolId?holder||'Identifique o titular':preview.conta.nome} {preview.conta.propria?'· Minha conta':''}</strong><span>{preview.conta.email}</span>
           {poolId ? <>
             {generic(preview.conta.nome)&&<label className="admin-field">Nome completo do titular deste CPF<input required maxLength={150} value={holder} onChange={e=>{setHolder(e.target.value);setConfirmed(false);setAccepted(false)}}/></label>}
-            {credit&&<span>Carteira após a venda · {money(preview.conta.saldoCentavos-saleCents)}</span>}
+            {owner&&credit&&<span>Carteira após a venda · {money(preview.conta.saldoCentavos-saleCents)}</span>}
             <span>{modalityNames[preview.bolao.modalidade]} · Concurso {preview.bolao.concurso} · {poolCode(poolId)}</span>
             <span>Encerramento das vendas · {dateTime(preview.bolao.limite)} (Brasília)</span>
             <span>{preview.bolao.livres??'Sem limite de'} cotas livres · Valor unitário de referência {brl(preview.bolao.valorCota)}</span>
-            <strong>{qty} {qty===1?'cota':'cotas'} · {credit?'A receber '+money(saleCents):'Cobrança R$ 0,00'}</strong>
+            <strong>{qty} {qty===1?'cota':'cotas'} · {credit?(seeDebt?'A receber ':'Total ')+money(saleCents):'Cobrança R$ 0,00'}</strong>
             {credit&&<span>Vencimento {due.split('-').reverse().join('/')} · Novas compras bloqueadas até a quitação.</span>}
           </> : <>
             <strong>{operation} · {money(Math.abs(delta))}</strong>
@@ -138,6 +142,7 @@ function OwnerPanel({poolId,unitPrice,onClose,onChanged,reportOnly,pendingOnly}:
 function Ledger({poolId,pendingOnly}:{poolId?:string; unitPrice?:number;pendingOnly?:boolean}) {
   const [message,setMessage]=useState('');
   const [items,setItems]=useState<Rec[]>([]);
+  const owner=useIsSuperAdmin();
   const [email,setEmail]=useState(''),[type,setType]=useState(pendingOnly?'pendente':'');
   const [cursor,setCursor]=useState('');
   const [error,setError]=useState('');
@@ -159,7 +164,7 @@ function Ledger({poolId,pendingOnly}:{poolId?:string; unitPrice?:number;pendingO
   useEffect(()=>{void load();return ()=>{seq.current++;};},[poolId]);
   function clear(){setMessage("");setItems([]);setCursor('');setError('Use Filtrar para atualizar o relatório.');}
   return <section className={style.stack}>
-    {pendingOnly?<p>Confira o recebimento antes de quitar. Os vencimentos mais próximos aparecem primeiro.</p>:<p>Para registrar o recebimento integral, selecione <strong>A receber · quitar</strong> e filtre.</p>}
+    {!owner?<p>Somente consulta · vencimentos mais próximos primeiro.</p>:pendingOnly?<p>Confira o recebimento antes de quitar. Os vencimentos mais próximos aparecem primeiro.</p>:<p>Para registrar o recebimento integral, selecione <strong>A receber · quitar</strong> e filtre.</p>}
     <form className={style.stack} onSubmit={e=>{e.preventDefault();void load();}}>
       <label className="admin-field">E-mail do titular<input type="email" disabled={busy} value={email} onChange={e=>{setEmail(e.target.value);clear();}}/></label>
       {!pendingOnly&&<label className="admin-field">Tipo<select value={type} disabled={busy} onChange={e=>{setType(e.target.value);clear();}}>
@@ -172,6 +177,7 @@ function Ledger({poolId,pendingOnly}:{poolId?:string; unitPrice?:number;pendingO
     {!busy&&!error&&!items.length&&<p>Não há lançamentos para este filtro.</p>}
     {items.map(row=>{
       const d=row.payloadDepois;
+      if(!owner)return row.evento==='consulta'?<section className={style.summary} key={row.id}><strong>{d.nome} · {money(d.valorCentavos)}</strong><span>{poolCode(d.bolaoId)} · #{d.concurso} · {d.quantidade} cota(s)</span><span>Vencimento · {dateTime(d.vencimento)}</span></section>:null;
       if(row.evento==='pendente')return <Collect key={row.id} row={row} reload={()=>{setMessage("Operação registrada. Consulte o relatório privado.");void load();}}/>;
       if(['editar','cancelar','excluir','estornar','boleto','baixar_boleto','boleto_cancelado'].includes(row.evento.split('.')[1]))return <details className={style.summary} key={row.id}><summary>{dateTime(row.criadoEm)} · {row.evento.split('.')[1]} · {d.nome} · {money(d.valorCentavos)}</summary><p>{d.nomeAnterior} → {d.nome} · {d.vencimentoAntes?dateTime(d.vencimentoAntes)+' → '+dateTime(d.vencimento):d.referencia}</p><p>{d.email} · {d.autor} · {d.motivo}</p><p>Cota {d.cotaId} · Pagamento {d.pagamentoId} · Operação {row.id}</p></details>;
       const settlement=row.evento==='privado.quitacao';

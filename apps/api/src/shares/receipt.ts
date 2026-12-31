@@ -77,16 +77,17 @@ export function buildReceiptData(share: ReceiptSource, now = new Date()): Receip
   const pct = (value: number) => (gross > 0 ? Math.round((value / gross) * 1000) / 10 : 0);
   const feePct = Number(share.bolao.taxaAdministracaoPct);
   const modality = MODALITY_NAMES[share.bolao.concurso.modalidade] ?? share.bolao.concurso.modalidade;
+  const creditSale=payment.origem==="a_prazo";
   const method = (payment as {origem?:string}).origem==='a_prazo'?'Crédito BL · venda a prazo':METHOD_NAMES[payment.metodo] ?? payment.metodo;
   const commissionPct = share.comissao?.percentual ? Number(share.comissao.percentual) : null;
   const explicacoes = [
-    { titulo: 'O que você pagou', texto: `${share.quantidade} cota(s) de ${brl(Number(share.bolao.valorCota))} no bolão da ${modality}, concurso ${share.bolao.concurso.numeroConcurso}. Total pago: ${brl(gross)}.` },
-    { titulo: 'Quanto vai para as apostas', texto: `${brl(cost)} (${pct(cost)}% do que você pagou) é a parte aplicada na compra dos jogos do bolão, registrados na CAIXA. É este valor que concorre ao prêmio.` },
-    { titulo: 'Taxa de administração da plataforma', texto: `${brl(fee)} (${feePct.toLocaleString('pt-BR')}% sobre o valor aplicado nas apostas, ${pct(fee)}% do total pago). Remunera a organização do bolão, o processamento do pagamento, o registro das apostas, a apuração e o atendimento. A taxa já está incluída no valor da cota: você não paga nada além do total acima.` },
+    { titulo: creditSale?'Valor da participação':'O que você pagou', texto: `${share.quantidade} cota(s) de ${brl(Number(share.bolao.valorCota))} no bolão da ${modality}, concurso ${share.bolao.concurso.numeroConcurso}. ${creditSale?'Total da venda':'Total pago'}: ${brl(gross)}.` },
+    { titulo: 'Quanto vai para as apostas', texto: `${brl(cost)} (${pct(cost)}% do valor da participação) é a parte aplicada na compra dos jogos do bolão, registrados na CAIXA. É este valor que concorre ao prêmio.` },
+    { titulo: 'Taxa de administração da plataforma', texto: `${brl(fee)} (${feePct.toLocaleString('pt-BR')}% sobre o valor aplicado nas apostas, ${pct(fee)}% do total da venda). Remunera a organização do bolão, o processamento do pagamento, o registro das apostas, a apuração e o atendimento. A taxa já está incluída no valor da cota: você não paga nada além do total acima.` },
     commission > 0
       ? { titulo: 'Comissão de indicação', texto: `Deste valor de taxa, ${brl(commission)}${commissionPct !== null ? ` (${commissionPct.toLocaleString('pt-BR')}% da taxa)` : ''} é repassado ao afiliado${share.afiliadoReferencia ? ` ${share.afiliadoReferencia.codigoAfiliado}` : ''} que indicou o bolão. A comissão sai da taxa de administração; não aumenta o seu custo.` }
       : { titulo: 'Comissão de indicação', texto: 'Esta participação não teve afiliado indicador, portanto não há comissão de indicação.' },
-    { titulo: 'Quanto fica com a plataforma', texto: `${brl(platform)} (${pct(platform)}% do total pago): é a taxa de administração menos a comissão de indicação${commission > 0 ? '' : ' (que não houve)'}.` },
+    { titulo: 'Quanto fica com a plataforma', texto: `${brl(platform)} (${pct(platform)}% do total da venda): é a taxa de administração menos a comissão de indicação${commission > 0 ? '' : ' (que não houve)'}.` },
     { titulo: 'Como funciona o prêmio', texto: 'Se o bolão for premiado, o valor é dividido proporcionalmente ao número de cotas pagas. O prêmio é pago diretamente pela CAIXA; a taxa de administração não incide sobre o prêmio.' },
   ];
   return {
@@ -130,7 +131,8 @@ export async function buildReceiptPdf(data: ReceiptData, verifyUrl: string | nul
   let y = headerEnd + 34;
   doc.save().roundedRect(left, y, inner, 26, 4).fill('#E3F4EA').restore();
   doc.fillColor(PDF_COLORS.accent).font('Helvetica-Bold').fontSize(11);
-  textInMargin(doc, `${data.pagamento.metodoNome.startsWith("Crédito BL")?"VENDA A PRAZO CONFIRMADA":"PAGAMENTO CONFIRMADO"}${data.pagamento.confirmadoEm ? ` em ${formatDateBr(data.pagamento.confirmadoEm)}` : ''}`, left + 12, y + 8, { width: inner - 24 });
+  const saleOnly=['a_prazo','venda_bl'].includes(data.pagamento.origem);
+  textInMargin(doc, `${data.pagamento.metodoNome.startsWith("Crédito BL")?"VENDA A PRAZO CONFIRMADA":saleOnly?"VENDA CONFIRMADA":"PAGAMENTO CONFIRMADO"}${data.pagamento.confirmadoEm ? ` em ${formatDateBr(data.pagamento.confirmadoEm)}` : ''}`, left + 12, y + 8, { width: inner - 24 });
   y += 38;
 
   const heading = (title: string) => {
@@ -210,7 +212,7 @@ export async function buildReceiptPdf(data: ReceiptData, verifyUrl: string | nul
   line(rows[1]!.label, rows[1]!.note, rows[1]!.pct, rows[1]!.value);
   line(data.valores.comissaoAfiliado > 0 ? `Comissão de indicação${data.valores.afiliadoCodigo ? ` (afiliado ${data.valores.afiliadoCodigo})` : ''}` : 'Comissão de indicação (sem afiliado)', 'Sai da taxa de administração; não aumenta o seu custo', data.valores.percentuais.afiliado, data.valores.comissaoAfiliado, { indent: true });
   line('Fica com a plataforma', 'Taxa de administração menos a comissão de indicação', data.valores.percentuais.plataforma, data.valores.fiqueiPlataforma, { indent: true });
-  line('TOTAL PAGO PELO PARTICIPANTE', '', null, data.valores.valorPago, { bold: true, fill: PDF_COLORS.brandSoft });
+  line(saleOnly?'VALOR TOTAL DA VENDA':'TOTAL PAGO PELO PARTICIPANTE', '', null, data.valores.valorPago, { bold: true, fill: PDF_COLORS.brandSoft });
   y += 10;
   // barra proporcional
   const bar = [
@@ -255,7 +257,7 @@ export async function buildReceiptPdf(data: ReceiptData, verifyUrl: string | nul
   for (let index = range.start; index < range.start + range.count; index += 1) {
     doc.switchToPage(index);
     drawBrandHeader(doc, { left, width: inner, top: 24, size: 'compact' });
-    drawBrandFooter(doc, { left, width: inner, top: doc.page.height - 56, extra: `Recibo nº ${data.numero} · Comprova o pagamento da participação. Não é bilhete lotérico nem garante prêmio; prêmios são pagos pela CAIXA.${range.count > 1 ? ` · Página ${index - range.start + 1} de ${range.count}` : ''}` });
+    drawBrandFooter(doc, { left, width: inner, top: doc.page.height - 56, extra: `Recibo nº ${data.numero} · ${saleOnly?'Comprova a participação.':'Comprova o pagamento da participação.'} Não é bilhete lotérico nem garante prêmio; prêmios são pagos pela CAIXA.${range.count > 1 ? ` · Página ${index - range.start + 1} de ${range.count}` : ''}` });
   }
   doc.end();
   return done;

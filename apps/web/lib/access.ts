@@ -18,6 +18,8 @@ export const ACCESS_MODULES = [
   { key: 'financeiro', label: 'Financeiro: painel e recebimentos', section: 'Financeiro' },
   { key: 'comissoes', label: 'Comissões e pagar comissões', section: 'Financeiro' },
   { key: 'notas-fiscais', label: 'Notas fiscais', section: 'Financeiro' },
+  { key: 'vender-prazo', label: 'Vender a prazo em Bolões', section: 'Vendas a prazo' },
+  { key: 'ver-recebiveis', label: 'Consultar valores a receber e vencimentos', section: 'Vendas a prazo' },
   { key: 'carteira', label: 'Carteira dos clientes', section: 'Financeiro' },
   { key: 'cupons', label: 'Cupons e cashback', section: 'Financeiro' },
   { key: 'operacao', label: 'Operação: para fazer e comprovantes', section: 'Operação' },
@@ -53,6 +55,7 @@ export function canOpenView(view: string, ctx: { role: string; superadmin: boole
   if (view === 'pendencias') return ctx.role === 'admin' || ctx.role === 'operacao';
   if (ctx.superadmin) return true;
   if (view === 'auditoria' || view === 'paineis') return false;
+  if (view==='vender-prazo'||view==='ver-recebiveis') return Boolean(ctx.modules?.includes(view));
   if (ctx.modules) {
     const key = viewModule(view);
     return key ? ctx.modules.includes(key) : ctx.role === 'admin';

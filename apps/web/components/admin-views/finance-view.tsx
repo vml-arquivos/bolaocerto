@@ -33,16 +33,16 @@ export function FinanceView() {
     <nav className="admin-row-actions" aria-label="Atalhos financeiros">
       {canOpen('cotas')&&<Link className="admin-button admin-button-primary" href="/admin?view=cotas">Central de contas</Link>}
       {canOpen('notas-fiscais')&&<Link className="admin-button" href="/admin?view=notas-fiscais">Notas fiscais</Link>}
-      {canOpen('carteira')&&<Link className="admin-button" href="/admin?view=carteira">Carteiras e vendas a prazo</Link>}
+      {canOpen('carteira')&&<Link className="admin-button" href="/admin?view=carteira">{canOpen('ver-recebiveis')?'Carteiras e vendas a prazo':'Carteiras'}</Link>}
       {canOpen('relatorios')&&<Link className="admin-button" href="/admin?view=relatorios">Recibos, relatórios e PDFs</Link>}
     </nav>
     <LiveSales key={period} period={period}/>
     {error && <div className="form-message form-error" role="alert">{error}</div>}
     {kpis && <>
       <div className="admin-kpi-grid">
-        <Kpi label="A receber das vendas do período" value={money(kpis.aReceberPrazo)} tone="blue" />
-        <Kpi label="Vendas do período sem dívida a prazo" value={money(num(kpis.arrecadacao)-num(kpis.aReceberPrazo))} tone="green" />
-        <Kpi label="Vendas confirmadas · inclui crédito BL"  value={money(kpis.arrecadacao)} tone="green" />
+        {canOpen('ver-recebiveis')&&kpis.aReceberPrazo!=null&&<><Kpi label="A receber das vendas do período"  value={money(kpis.aReceberPrazo)} tone="blue" />
+        <Kpi label="Vendas do período sem dívida a prazo" value={money(num(kpis.arrecadacao)-num(kpis.aReceberPrazo))} tone="green" /></>}
+        <Kpi label="Caixa de vendas · total confirmado"  value={money(kpis.arrecadacao)} tone="green" />
         <Kpi label="Custo dos jogos" value={money(kpis.custoJogos)} tone="blue" />
         <Kpi label="Taxa de administração" value={money(kpis.taxasAdministrativas)} tone="violet" />
         <Kpi label="Comissões a pagar" value={money(kpis.comissoesPendentes)} hint={`${money(kpis.comissoesPagas)} já pagas`} tone="amber" />

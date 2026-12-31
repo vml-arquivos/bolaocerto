@@ -27,6 +27,7 @@ export function Desk({tasks,tips,ready,warning}:{tasks:Task[];tips:Record<string
     return ()=>{clearInterval(timer);window.removeEventListener('storage',sync)};
   },[key]);
   const active=shortlist(tasks,now,delays);
+  const urgent=active.filter(t=>t.priority===0).length;
   const postponed=shortlist(tasks,now).filter(t=>t.priority>0&&Number(delays[taskKey(t)])>now);
   const due=active.filter(t=>delays[taskKey(t)]&&Number(delays[taskKey(t)])<=now);
   const nav=destination(question);
@@ -51,7 +52,7 @@ export function Desk({tasks,tips,ready,warning}:{tasks:Task[];tips:Record<string
     finally{setBusy(false);}
   }
   return <details className={css.box}>
-    <summary>Assistente BL <span>{ready?active.filter(t=>t.priority===0).length+' urgentes · '+due.length+' lembretes agora':'Conferir situação'} · Consultar</span></summary>
+    <summary>Assistente BL <span>{ready?urgent+(urgent===1?' urgente · ':' urgentes · ')+due.length+' lembretes agora':'Conferir situação'} · Consultar</span></summary>
     <div className={css.content}>
       {warning&&<p role="status">{warning}</p>}
       <form className={css.bar} onSubmit={e=>{e.preventDefault();ask(input.trim());select('')}}>

@@ -47,7 +47,7 @@ export function AccountCenter({item,ctx,close}:{item:Rec;ctx:AdminCtx;close:()=>
         {error&&<p role="alert">{error}</p>}
       </section>
       <strong>Gerenciar venda</strong>
-      {credit?(ctx.superAdmin&&p.status==='confirmado'?<Collect reload={refresh} row={{expand:true,id:p.id,payloadDepois:{
+      {p?.origem==='venda_bl'?<p>Venda registrada.</p>:credit?(ctx.superAdmin&&p.status==='confirmado'?<Collect reload={refresh} row={{expand:true,id:p.id,payloadDepois:{
         usuarioId:item.compradorId,email:item.comprador?.email,nome:holder,cotaId:item.id,bolaoId:pool,quantidade:item.quantidade,
         modalidade:item.bolao?.concurso?.modalidade,concurso:item.bolao?.concurso?.numeroConcurso,vencimento:p.vencimentoEm,
         valorCentavos:Math.round(Number(p.valorBruto)*100),quitada:item.origemVenda==='prazo_quitado',

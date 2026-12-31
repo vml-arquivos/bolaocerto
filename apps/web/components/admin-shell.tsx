@@ -85,6 +85,8 @@ export function AdminShell({ children, testMode = false }: { children: ReactNode
   const visibleTop = topItems.filter(([key]) => target(key));
   const visibleGroups = groups.map((group) => ({ ...group, items: group.items.filter(([key]) => target(key)) })).filter((group) => group.items.length);
   const visibleHubItems = hubItems.filter(([key]) => target(key));
+  const [site,setSite]=useState('/');
+  useEffect(()=>{if(window.location.hostname==='admin.bolaolivre.com')setSite('https://bolaolivre.com/');},[]);
   const [open, setOpen] = useState(false);
   const [collapsed, setCollapsed] = useState(false);
   const [tooltip, setTooltip] = useState<{ label: string; top: number } | null>(null);
@@ -188,7 +190,7 @@ export function AdminShell({ children, testMode = false }: { children: ReactNode
           <div className="admin-install"><InstallAppButton label="Instalar como app" hideWhenInstalled className="admin-install-link" /></div>
           <div className="admin-footer-links">
             <Link href="/minha-conta" className="admin-footer-link" title="Minha conta"><NavIcon name="conta" /><span>Minha conta</span></Link>
-            <Link href="/" className="admin-footer-link" title="Ver o site"><NavIcon name="site" /><span>Ver o site</span></Link>
+            <Link href={site} className="admin-footer-link" title="Ver o site"><NavIcon name="site" /><span>Ver o site</span></Link>
             <button type="button" className="admin-footer-link admin-footer-logout" title="Sair" onClick={() => void logout()}><NavIcon name="sair" /><span>Sair</span></button>
           </div>
         </div>
@@ -210,7 +212,7 @@ export function AdminShell({ children, testMode = false }: { children: ReactNode
           <div className="admin-topbar-context"><strong>{viewTitle(current, titles[current] || 'Painel')}</strong></div>
           <div className="admin-topbar-actions">
             <ThemeToggle />
-            <Link href="/" className="admin-topbar-link">Ver o site</Link>
+            <Link href={site} className="admin-topbar-link">Ver o site</Link>
             <button type="button" className="admin-topbar-logout" onClick={() => void logout()}>Sair</button>
           </div>
         </header>

@@ -1,4 +1,5 @@
 'use client';
+import { OwnerOperations } from './owner-operations';
 import { Desk } from './desk';
 import { NoticeDelay } from './notice-delay';
 import { noticeMarker } from '../lib/notice-delay';
@@ -89,6 +90,7 @@ export function PendingView({ compact = false, assistant=false }: { compact?: bo
     setCategory('');
     setPriority(-1);
   };
+  const [showDebt,setShowDebt]=useState(false);
   const allJobs = (data?.items ?? [])
     .flatMap((p) =>
       classify({ ...p, cotasPagas: p.temVenda ? 1 : 0 }, Date.parse(data!.atualizadoEm)).map((reason) => ({
@@ -155,6 +157,7 @@ export function PendingView({ compact = false, assistant=false }: { compact?: bo
     <>
       <div className="admin-page-heading">
         <h1>Pendências</h1>
+        {can('ver-recebiveis')&&<><button className="admin-button" onClick={()=>setShowDebt(true)}>Vendas a receber</button>{showDebt&&<OwnerOperations reportOnly pendingOnly onClose={()=>setShowDebt(false)} onChanged={()=>void load()}/>}</>}
         <button className="admin-button" disabled={busy} onClick={() => void load()}>
           {busy ? 'Atualizando…' : 'Atualizar'}
         </button>

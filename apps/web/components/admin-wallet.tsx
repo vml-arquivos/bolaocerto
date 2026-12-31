@@ -1,6 +1,6 @@
 'use client';
 
-import { useIsSuperAdmin } from './staff-gate';
+import { useCanOpen, useIsSuperAdmin } from './staff-gate';
 import { OwnerOperations } from './owner-operations';
 import { FormEvent, useCallback, useEffect, useState } from 'react';
 import { api, dateTime, Kpi, Notify, Panel, Rec, Table, Empty } from './admin-ui';
@@ -12,6 +12,7 @@ export function WalletAdminView({ notify }: { notify: Notify }) {
   const [data, setData] = useState<Rec | null>(null);
   const [pct, setPct] = useState('');
   const owner=useIsSuperAdmin();
+  const viewer=useCanOpen()('ver-recebiveis');
   const [panel,setPanel]=useState<'adjust'|'report'|'pending'|null>(null);
   const [busy, setBusy] = useState(false);
   const [filter, setFilter] = useState('');
@@ -35,10 +36,11 @@ export function WalletAdminView({ notify }: { notify: Notify }) {
   }
 
   return <>
-    {owner&&panel&&<OwnerOperations reportOnly={panel!=='adjust'} pendingOnly={panel==='pending'} onClose={()=>setPanel(null)} onChanged={()=>void load(filter.trim())}/>}
+    {!owner&&viewer&&<button className="admin-button" onClick={()=>setPanel('pending')}>Vendas a receber</button>}
+    {(owner||viewer&&panel==='pending')&&panel&&<OwnerOperations reportOnly={panel!=='adjust'} pendingOnly={panel==='pending'} onClose={()=>setPanel(null)} onChanged={()=>void load(filter.trim())}/>}
     <div className="admin-page-heading"><div><h1>Carteira dos clientes</h1></div></div>
     <div className="admin-kpi-grid">
-      <Kpi label="Saldo total dos clientes" value={cents(data?.saldoEmAbertoCentavos)} tone="violet" />
+      {viewer&&data?.saldoEmAbertoCentavos!=null&&<Kpi label="Saldo total dos clientes" value={cents(data.saldoEmAbertoCentavos)} tone="violet" />}
       <Kpi label="Cashback de indicação" value={`${String(data?.cashbackPct ?? 0).replace('.', ',')}%`} tone={Number(data?.cashbackPct) > 0 ? 'green' : 'amber'} />
     </div>
     <div className="admin-two-col">

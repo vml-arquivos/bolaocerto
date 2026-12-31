@@ -1,3 +1,4 @@
+import {creditAccess,publicSale} from '../access/credit-access';
 import { universalSearch } from './universal-search';
 import { operationalStages, auditTrail, integrity, responsible, transfers, type Flags } from './integrity';
 import { drawReview } from './draw-review';
@@ -176,6 +177,11 @@ export class ReportsService {
   private async deliver(admin: AuthUser, tipo: string, query: ReportQueryDto, base: string, sheets: Sheet[], pdf?: PdfSpec): Promise<ReportFile | Preview | { json: true }> {
     const format = query.formato ?? 'json';
     if (format === 'json') return { json: true };
+    if(tipo!=='pagamentos'&&!await creditAccess(this.prisma,admin,'ver-recebiveis')){
+      for(const section of [...sheets,...(pdf?.sections??[])])for(const row of section.rows){
+        if(['a_prazo','prazo_quitado','prazo_estornado','prazo_excluido'].includes(String(row.origem)))publicSale(row);
+      }
+    }
     if (query.previa === '1') {
       // Mesmos dados e limites do arquivo. Nenhuma geração binária ou evento de exportação.
       const sections = format === 'pdf' && pdf ? pdf.sections : (format === 'csv' ? sheets.slice(0, 1) : sheets)
@@ -634,6 +640,7 @@ export class ReportsService {
       orderBy: { criadoEm: 'desc' },
       take: this.limit(query),
     });
+    const canRead=await creditAccess(this.prisma,admin,'ver-recebiveis');
     const reviews=await boletoReview(this.prisma,items);
     const rows: Row[] = items.map((item) => {
       const confirmed = item.status === StatusPagamento.confirmado;
@@ -673,6 +680,7 @@ export class ReportsService {
       };
     });
     if (query.ordem) rows.splice(0, rows.length, ...sortReportRows(rows, query.ordem));
+    if(!canRead)for(const row of rows)if(row.origem==='a_prazo')publicSale(row);
     const columns: Column[] = [
       { key: 'criadoEm', header: 'Criado em', type: 'date' }, { key: 'confirmadoEm', header: 'Confirmado em', type: 'date' },
       { key: 'participante', header: 'Participante', width: 30 }, { key: 'cpf', header: 'CPF', width: 16 }, { key: 'email', header: 'E-mail', width: 30 },
@@ -695,7 +703,7 @@ export class ReportsService {
       kpis: [
         { label: 'Pagamentos confirmados', value: String(confirmedRows.length), hint: `de ${rows.length} listados` },
         { label: 'Vendas confirmadas', value: brl(sumOf(confirmedRows, 'valorBruto')) },
-        {label:'A receber na carteira',value:brl(sumOf(confirmedRows,'valorBruto')-sumOf(confirmedRows,'recebido'))},
+        ...(canRead?[{label:'A receber na carteira',value:brl(sumOf(confirmedRows,'valorBruto')-sumOf(confirmedRows,'recebido'))}]:[]),
         { label: 'Custo dos jogos', value: brl(sumOf(confirmedRows, 'custoBilhete')) },
         { label: 'Taxa de administração', value: brl(sumOf(confirmedRows, 'taxaAdmin')) },
         { label: 'Resultado da plataforma', value: brl(sumOf(confirmedRows, 'resultadoPlataforma')), hint: 'taxa menos comissões' },

@@ -45,10 +45,12 @@ export function AccessPanel({ userId }: { userId: string }) {
     {!detail && !message && <p>Carregando funções…</p>}
     {detail && <>
       <div className="access-actions">
-        <button type="button" className="admin-button admin-button-ghost admin-button-small" disabled={busy} onClick={() => setChosen(ACCESS_MODULES.map((item) => item.key))}>Marcar tudo</button>
+        <button type="button" className="admin-button admin-button-ghost admin-button-small" disabled={busy} onClick={() => setChosen(ACCESS_MODULES.filter(item=>item.section!=="Vendas a prazo"||chosen.includes(item.key)).map((item) => item.key))}>Marcar funções gerais</button>
         <button type="button" className="admin-button admin-button-ghost admin-button-small" disabled={busy} onClick={() => setChosen([])}>Desmarcar tudo</button>
         <button type="button" className="admin-button admin-button-ghost admin-button-small" disabled={busy} onClick={() => setChosen(detail.padrao)}>Marcar o padrão do perfil</button>
       </div>
+      <p className="admin-help">A venda a prazo exige também a função Bolões. A consulta de valores a receber fica em Pendências e não permite quitar, cancelar ou estornar. Marque cada autorização separadamente.</p>
+      {chosen.includes('vender-prazo')&&!chosen.includes('boloes')&&<p role="alert">Venda a prazo inativa enquanto Bolões estiver desmarcado.</p>}
       <div className="access-grid">
         {sections.map((section) => <fieldset key={section} className="access-section"><legend>{section}</legend>
           {ACCESS_MODULES.filter((item) => item.section === section).map((item) => <label key={item.key} className="access-item"><input type="checkbox" checked={chosen.includes(item.key)} disabled={busy} onChange={() => toggle(item.key)} /><span>{item.label}</span>{!detail.padrao.includes(item.key) && <small>fora do padrão</small>}</label>)}

@@ -15,6 +15,8 @@ export const ACCESS_MODULES = [
   { key: 'financeiro', label: 'Financeiro: painel e recebimentos', section: 'Financeiro' },
   { key: 'comissoes', label: 'Comissões e pagar comissões', section: 'Financeiro' },
   { key: 'notas-fiscais', label: 'Notas fiscais', section: 'Financeiro' },
+  { key: 'vender-prazo', label: 'Vender a prazo em Bolões', section: 'Vendas a prazo' },
+  { key: 'ver-recebiveis', label: 'Consultar valores a receber e vencimentos', section: 'Vendas a prazo' },
   { key: 'carteira', label: 'Carteira dos clientes', section: 'Financeiro' },
   { key: 'cupons', label: 'Cupons e cashback', section: 'Financeiro' },
   { key: 'operacao', label: 'Operação: para fazer e comprovantes', section: 'Operação' },
@@ -33,7 +35,7 @@ export type AccessModule = (typeof ACCESS_MODULES)[number]['key'];
 export const ACCESS_KEYS: readonly string[] = ACCESS_MODULES.map((item) => item.key);
 
 /** Funções que, por padrão, só a conta principal usa (o administrador comum só as vê se forem liberadas). */
-export const SUPER_MODULES: readonly string[] = ['documentos', 'conexoes', 'auditoria', 'configuracoes'];
+export const SUPER_MODULES: readonly string[] = ['vender-prazo','ver-recebiveis','documentos', 'conexoes', 'auditoria', 'configuracoes'];
 
 /** O que cada perfil tem quando a conta principal não personalizou nada (é o comportamento de antes). */
 export function defaultModules(papel?: string | null): string[] {
@@ -80,6 +82,9 @@ const ROUTES: RouteRule[] = [
   R('admin/nfse/modo', ['conexoes'], ['conexoes']),
   R('admin/nfse/diagnostico', ['conexoes'], ['conexoes']),
   R('admin/nfse/emissor', ['conexoes'], ['conexoes']),
+  R('admin/carteira/privado/consultar', ['vender-prazo']),
+  R('admin/carteira/privado/prazo', ['vender-prazo']),
+  R('admin/carteira/privado/relatorio', ['ver-recebiveis']),
   R('admin/carteira', ['carteira', 'crm', 'cupons'], ['carteira']),
   R('admin/cupons', ['cupons'], ['cupons']),
   R('admin/cashback-campanhas', ['cupons'], ['cupons']),
